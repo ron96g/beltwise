@@ -1,0 +1,57 @@
+# Go
+controlplane/bin/
+
+# Dependencies & build output
+node_modules/
+web/.next/
+web/out/
+ui/.next/
+ui/node_modules/
+site/build/
+site/.docusaurus/
+site/.cache-loader/
+components/kubernetes-cr-mcp/dist/
+*.tsbuildinfo
+web/next-env.d.ts
+ui/next-env.d.ts
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Runtime data (SQLite store, transcripts, workspaces)
+data/
+.workspaces/
+web/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Tooling caches
+.serena/cache/
+.serena/project.local.yml
+
+# Playwright (browser acceptance tests, ADR-0109)
+ui/test-results/
+ui/playwright-report/
+ui/blob-report/
+.playwright-mcp/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Logs
+*.log
+npm-debug.log*
+.data/

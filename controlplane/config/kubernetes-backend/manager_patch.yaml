@@ -1,0 +1,60 @@
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-backend=kubernetes
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-listen=:9443
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-tls-cert=/var/run/factory/runtime-tls/tls.crt
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-tls-key=/var/run/factory/runtime-tls/tls.key
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-url=https://factory-runtime:9443
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-service=controlplane-system/controlplane-factory-runtime
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-ca-secret=factory-runtime-ca
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --run-namespace=factory-runs
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runner-image=factory-runner:dev
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --assert-networkpolicy-enforced
+# Isolation class → the cluster's RuntimeClass (ADR-0198): every workload runs under gVisor unless its profile says
+# otherwise; map kata here (e.g. kata=kata-clh) when the cluster has a Kata RuntimeClass.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --runtime-class=gvisor=gvisor
+- op: add
+  path: /spec/template/spec/containers/0/ports/-
+  value:
+    containerPort: 9443
+    name: runtime
+    protocol: TCP
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: runtime-tls
+    mountPath: /var/run/factory/runtime-tls
+    readOnly: true
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: runtime-tls
+    secret:
+      secretName: factory-runtime-tls
+# Ended pods of a terminal AgentRun/CheckRun are deleted with their Secret and ConfigMap after a retention (ADR-0214).
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --reap-succeeded-after=10m
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --reap-failed-after=24h

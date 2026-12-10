@@ -1,0 +1,25 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: signal
+  annotations:
+    description: The work item's intent, created automatically when the item starts.
+spec:
+  format: markdown
+  description: The request and context that begin a work item.
+  export:
+    design: true
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: project-brief
+  annotations:
+    description: A concise, evidence-based summary of a repository and a requested improvement.
+spec:
+  format: markdown
+  description: A readable brief produced from the work item's intent and repository research.
+  markdown:
+    requiredSections: [Summary, Findings, Recommendations]
+  export:
+    design: true

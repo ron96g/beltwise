@@ -1,0 +1,155 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: approvalpolicies.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: ApprovalPolicy
+    listKind: ApprovalPolicyList
+    plural: approvalpolicies
+    singular: approvalpolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.mode
+      name: Mode
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ApprovalPolicy is a definition CRD (ADR-0180): an explicit, reviewable policy that auto-approves a low-impact gate
+          from the control plane's own deterministic signals. Resolved from the API server, never a file (rule 22).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: 'ApprovalPolicySpec is an approval policy in full (ADR-0180
+              §1): fully typed, no preserved-unknown fields.'
+            properties:
+              mode:
+                description: Mode is enforce (approve when every rule passes) or dry-run
+                  (record only).
+                enum:
+                - enforce
+                - dry-run
+                type: string
+              rules:
+                description: Rules all must pass (AND); unknown or error fails the
+                  rule (fail closed).
+                items:
+                  description: |-
+                    ApprovalPolicyRule is one rule: a registered signal and its typed parameters. Which parameters apply depends on the
+                    signal; the signal registry ignores the others.
+                  properties:
+                    allow:
+                      description: 'Allow: changed-paths — globs every changed path
+                        must match; review-verdict — the verdicts that may pass.'
+                      items:
+                        type: string
+                      type: array
+                    deny:
+                      description: 'Deny: changed-paths — globs no changed path may
+                        match (deny wins over allow).'
+                      items:
+                        type: string
+                      type: array
+                    maxFiles:
+                      description: 'MaxFiles: diff-size — the most changed files.'
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    maxLinesChanged:
+                      description: 'MaxLinesChanged: diff-size — the most added+deleted
+                        lines.'
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    maxUnits:
+                      description: 'MaxUnits: unit-count — the most Units the units-of-work
+                        manifest may declare.'
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    require:
+                      description: 'Require: checks — the result every newest check
+                        of the candidate must have.'
+                      enum:
+                      - passed
+                      type: string
+                    signal:
+                      description: |-
+                        Signal names a registered policy signal (changed-paths, diff-size, checks, review-verdict, verification-outcome,
+                        open-decisions, manual-obligations, unit-count).
+                      enum:
+                      - changed-paths
+                      - diff-size
+                      - checks
+                      - review-verdict
+                      - verification-outcome
+                      - open-decisions
+                      - manual-obligations
+                      - unit-count
+                      type: string
+                  required:
+                  - signal
+                  type: object
+                maxItems: 16
+                minItems: 1
+                type: array
+              selector:
+                description: Selector restricts the gates the policy may apply to;
+                  an empty list matches any value.
+                properties:
+                  gateTypes:
+                    description: GateTypes are the gate types; empty matches every
+                      gate type (the admission policy warns).
+                    items:
+                      type: string
+                    type: array
+                  repositories:
+                    description: Repositories are the repository names; empty matches
+                      any. Every repository of the item must be listed.
+                    items:
+                      type: string
+                    type: array
+                  stages:
+                    description: Stages are the stage names; empty matches any.
+                    items:
+                      type: string
+                    type: array
+                  workflows:
+                    description: Workflows are the workflow names; empty matches any.
+                    items:
+                      type: string
+                    type: array
+                type: object
+            required:
+            - mode
+            - rules
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

@@ -1,0 +1,58 @@
+# Isolation of the run namespace (ADR-0187 §5). Default deny in both directions; the factory's pods may reach only the
+# manager's runtime listener on its port. They need no DNS: they reach the listener by its Service's ClusterIP, named in
+# /etc/hosts (hostAliases) under the host the listener's certificate carries. No policy allows anything else — the
+# internet, DNS, other pods, the API server, the cloud metadata endpoints (169.254.169.254/32, fd00:ec2::254/128); keep
+# every future allow as narrow, and give any ipBlock an `except` for the metadata endpoints. NetworkPolicy is only as
+# good as the CNI: the manager refuses the kubernetes backend without --assert-networkpolicy-enforced, and every pod
+# checks it itself before any agent or check code runs (the network canary).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: factory-pods-to-runtime
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: software-factory
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: controlplane-system
+          podSelector:
+            matchLabels:
+              control-plane: controller-manager
+      ports:
+        - protocol: TCP
+          port: 9443
+---
+# The one other allow (ADR-0202): the factory's pods may reach the egress allowlist proxy, which alone has internet
+# egress and decides every connection with the control plane. Without the egress component nothing matches it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: factory-pods-to-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: software-factory
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: controlplane-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: factory-egress
+      ports:
+        - protocol: TCP
+          port: 3128

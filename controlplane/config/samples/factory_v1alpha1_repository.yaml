@@ -1,0 +1,17 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Repository
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: repository-sample
+spec:
+  git:
+    url: https://github.com/example/shop.git
+    defaultBranch: main
+  workspace:
+    baseRef: origin/main
+    setup:
+      - npm ci
+  checks:
+    build: {command: "make build"}

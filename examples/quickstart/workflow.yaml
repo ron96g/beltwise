@@ -1,0 +1,29 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: guided-review
+  annotations:
+    description: Research a repository, produce a typed project brief, and pause for a human decision.
+spec:
+  phases:
+    - name: discovery
+      stages:
+        - name: brief
+          steps:
+            - name: research-and-write
+              agentRef:
+                name: repository-guide
+              skillRefs:
+                - name: repository-briefing
+              inputs: [signal]
+              outputs: [project-brief]
+          gate:
+            type: human-approval
+            approvers:
+              - role: tech-lead
+            criteria:
+              - The summary addresses the work item's intent.
+              - Findings are grounded in cited repository files.
+              - Recommendations are proportionate and name important unknowns.
+            onReject:
+              next: brief

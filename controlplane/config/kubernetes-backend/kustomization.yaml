@@ -1,0 +1,17 @@
+# The manager side of the kubernetes data-plane backend (ADR-0187): the runtime listener's Service and the manager's
+# flags. Use it from an overlay over config/default (names are the prefixed ones), as config/kind does, and apply
+# config/runs:
+#   resources: [../default]
+#   components: [../kubernetes-backend]
+# Prerequisites (docs/security.md §6a): an enforcing CNI, a TLS Secret `factory-runtime-tls` (tls.crt/tls.key, SAN
+# DNS:factory-runtime — the pods reach the listener by the Service's ClusterIP under that name) in the manager's namespace, the listener's CA as Secret `factory-runtime-ca` (ca.crt) in the run
+# namespace, and the runner image (RUNNER_IMG) set below.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - runtime_service.yaml
+patches:
+  - path: manager_patch.yaml
+    target:
+      kind: Deployment
+      name: controller-manager

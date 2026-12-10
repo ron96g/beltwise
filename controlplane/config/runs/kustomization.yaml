@@ -1,0 +1,16 @@
+# The run namespace of the kubernetes data-plane backend (ADR-0187 §5, Resolved questions 2, 3, 12): runner, check and
+# discussion pods, their token Secrets and job ConfigMaps. Applied on its own, with the run namespace it serves:
+#   kubectl apply -k config/runs                         # factory-runs
+# Another run namespace: an overlay that sets `namespace:` (every object here belongs to it) and passes the same name
+# to the manager's --run-namespace. The manager is expected as ServiceAccount controlplane-controller-manager in
+# controlplane-system (config/default); an overlay changes the RoleBinding subject and the NetworkPolicy's manager
+# namespace if it runs elsewhere.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: factory-runs
+resources:
+  - namespace.yaml
+  - service_account.yaml
+  - role.yaml
+  - role_binding.yaml
+  - network_policy.yaml

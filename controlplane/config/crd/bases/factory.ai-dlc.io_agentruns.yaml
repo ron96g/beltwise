@@ -1,0 +1,495 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentruns.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: AgentRun
+    listKind: AgentRunList
+    plural: agentruns
+    singular: agentrun
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentRun is the Schema for the agentruns API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of AgentRun
+            properties:
+              agentRef:
+                description: Agent definition to run.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              fanOut:
+                description: 'FanOut marks a branch run of a fan-out step (ADR-0170
+                  §2): read-only, its export is never ingested.'
+                properties:
+                  branch:
+                    description: Branch is the declared branch's name.
+                    type: string
+                  family:
+                    description: Family is the model family an `each-family` fan-out
+                      pinned this run of the branch to (ADR-0207); empty otherwise.
+                    type: string
+                  step:
+                    description: Step is the fan-out step.
+                    type: string
+                required:
+                - branch
+                - step
+                type: object
+              inputs:
+                description: |-
+                  Inputs are the ArtifactType names the run consumes (ADR-0118 §4). The controller resolves the item's artifacts of
+                  those types and delivers them in the run job as readable files with a short index, never inlined.
+                items:
+                  type: string
+                type: array
+              inputsFrom:
+                description: 'InputsFrom are inputs selected from an earlier fan-out
+                  step (ADR-0170 §1): every branch''s artifact of the type.'
+                items:
+                  description: |-
+                    StepInputSpec selects every artifact of a type a named step of the stage produced in its newest round (ADR-0170 §1):
+                    a judge reads all its fan-out step's branch outputs, one file per branch.
+                  properties:
+                    all:
+                      description: 'All selects every branch''s artifact (required:
+                        true).'
+                      type: boolean
+                    from:
+                      description: From is an earlier fan-out step of the same stage.
+                      type: string
+                    type:
+                      description: Type is the ArtifactType.
+                      type: string
+                  required:
+                  - all
+                  - from
+                  - type
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'only all: true is supported'
+                    rule: self.all == true
+                type: array
+              maxSteps:
+                description: Maximum agent steps before the run must finish.
+                format: int32
+                minimum: 1
+                type: integer
+              modelSelection:
+                description: |-
+                  ModelSelection is the run's model-family constraint, recorded by the engine when it creates the run (ADR-0181
+                  §2): the families to avoid and the fan-out spread slot. The AgentRun controller chooses the model from it once.
+                properties:
+                  avoidFamilies:
+                    description: AvoidFamilies are the families the referenced runs
+                      actually used (their status.model.family).
+                    items:
+                      type: string
+                    type: array
+                  differFrom:
+                    description: DifferFrom are the step's differFrom references,
+                      kept for the reason recorded with the choice.
+                    items:
+                      type: string
+                    type: array
+                  families:
+                    description: Families is the family set the fan-out expanded over,
+                      recorded once when it started (ADR-0207).
+                    items:
+                      type: string
+                    type: array
+                  family:
+                    description: Family pins this run to one family of an `each-family`
+                      fan-out (ADR-0207).
+                    type: string
+                  slot:
+                    description: Slot is the branch's declaration index within its
+                      fan-out step.
+                    format: int32
+                    type: integer
+                  spread:
+                    description: Spread assigns this run to the Slot-th remaining
+                      family, round-robin (a fan-out branch).
+                    type: boolean
+                type: object
+              modelTier:
+                description: Model tier the run requests (never a vendor or model
+                  name; AGENTS.md rule 17).
+                type: string
+              outcomes:
+                description: |-
+                  Outcomes are the step's declared outcomes (ADR-0117 §3). Delivered in the run job so the data plane requires the
+                  run's `finish` to report one of them: a step that declares outcomes never completes with an invented verdict.
+                items:
+                  type: string
+                type: array
+              outputs:
+                description: |-
+                  Outputs are the ArtifactType names the run must produce (ADR-0113 §5). The controller resolves each to its
+                  format and JSON Schema and delivers them in the run job, so the agent is told the required shape.
+                items:
+                  type: string
+                type: array
+              seeds:
+                description: Code the run works on.
+                items:
+                  description: Seed pins the code state a run works on.
+                  properties:
+                    commit:
+                      description: Commit the run starts from.
+                      type: string
+                    path:
+                      description: |-
+                        Path is the factory-materialized workspace for this repository (ADR-0102). When set, the run's sandbox prepares
+                        a fresh writable checkout of it at the pinned commit as the run's working tree (ADR-0121).
+                      type: string
+                    repository:
+                      description: Repository name (a Repository definition).
+                      type: string
+                  required:
+                  - commit
+                  - repository
+                  type: object
+                type: array
+              skillRefs:
+                description: Skills the run may use.
+                items:
+                  description: LocalRef is a typed reference to another resource in
+                    the same namespace.
+                  properties:
+                    name:
+                      description: Name of the referenced resource.
+                      type: string
+                    namespace:
+                      description: Namespace; defaults to the referring object's namespace.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              stage:
+                description: Workflow stage this run belongs to.
+                type: string
+              step:
+                description: Step within the stage.
+                type: string
+              task:
+                description: Task is the prompt the run executes — e.g. the question
+                  an in-site chat asks an agent (ADR-0107 §4).
+                type: string
+              tools:
+                description: Tool names the run may call, narrowing the agent's tools
+                  (least privilege).
+                items:
+                  type: string
+                type: array
+              ttlSeconds:
+                description: Wall-clock budget for the run.
+                format: int32
+                minimum: 1
+                type: integer
+              unit:
+                description: |-
+                  Unit is the Unit id this run implements, when the run is a Unit-implementing attempt (ADR-0114 §2). The run job
+                  carries it to the data plane so it knows which Unit it implements.
+                type: string
+              workItemRef:
+                description: WorkItem this run belongs to.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - agentRef
+            - stage
+            - step
+            - workItemRef
+            type: object
+          status:
+            description: status defines the observed state of AgentRun
+            properties:
+              baseCommit:
+                description: |-
+                  baseCommit is the commit the run's checkout started at — the item's candidate resolved at run START, or the seed's
+                  pinned base when the item had no candidate (ADR-0127). It is written once, when the run starts, and never changes:
+                  the run is not re-based once its directory exists (rule 6). Empty when the run had no pinned code state.
+                type: string
+              change:
+                description: |-
+                  change is what the run's export changed relative to its base: counts and the changed paths, never content
+                  (ADR-0153). Absent when the run exported nothing.
+                properties:
+                  added:
+                    description: Added and Deleted are the changed lines (binary files
+                      count 0).
+                    type: integer
+                  deleted:
+                    type: integer
+                  files:
+                    description: Files is the number of changed files.
+                    type: integer
+                  paths:
+                    description: Paths are the changed files' repository paths (bounded;
+                      Truncated when more).
+                    items:
+                      type: string
+                    maxItems: 200
+                    type: array
+                  truncated:
+                    description: Truncated reports that Paths lists only the first
+                      files.
+                    type: boolean
+                required:
+                - added
+                - deleted
+                - files
+                type: object
+              conditions:
+                description: conditions represent the current state of the AgentRun
+                  resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              definitions:
+                description: |-
+                  definitions are the definition versions the run was delivered — its Agent, subagents and Skills, each with a
+                  content hash — recorded once when it starts, so metrics compare per definition version (ADR-0196 §4).
+                items:
+                  description: DefinitionVersion is one definition a run was delivered,
+                    identified by the hash of the content it delivered.
+                  properties:
+                    hash:
+                      description: hash is the first 12 hex digits of the SHA-256
+                        of the delivered content.
+                      type: string
+                    kind:
+                      description: kind is Agent or Skill.
+                      enum:
+                      - Agent
+                      - Skill
+                      type: string
+                    name:
+                      description: name is the definition's metadata.name.
+                      type: string
+                  required:
+                  - hash
+                  - kind
+                  - name
+                  type: object
+                type: array
+              executor:
+                description: executor that ran the run, e.g. "bwrap@1".
+                type: string
+              exportRef:
+                description: exportRef is the ingested candidate commit, when the
+                  run produced one.
+                type: string
+              feedback:
+                description: |-
+                  feedback names the submitted Feedback notes delivered to this run (ADR-0140 §3). A note listed by a succeeded,
+                  non-superseded run is addressed and is not delivered again.
+                items:
+                  type: string
+                type: array
+              image:
+                description: 'Image is the container image the run''s agent ran in:
+                  the sandbox profile''s image, else the runner image (ADR-0205).'
+                type: string
+              inputArtifacts:
+                description: |-
+                  inputArtifacts names the Artifacts delivered to this run as its declared inputs, recorded once when it starts
+                  (rule 14). The console derives from it whether a run read an older version of an input, e.g. the signal (ADR-0175).
+                items:
+                  type: string
+                type: array
+              isolation:
+                description: Isolation is the isolation the run's sandbox effectively
+                  got (ADR-0198 §4).
+                properties:
+                  canaryExempt:
+                    description: |-
+                      CanaryExempt names the network-canary probes the operator exempted for the pod's cluster (kind only,
+                      ADR-0187 §5): what the isolation was NOT checked for.
+                    items:
+                      type: string
+                    type: array
+                  class:
+                    description: Class is the isolation class (gvisor, kata, runc;
+                      bwrap on the bwrap backend).
+                    type: string
+                  runtimeClass:
+                    description: RuntimeClass is the cluster RuntimeClass the pod
+                      ran under; empty for the default runtime or bwrap.
+                    type: string
+                required:
+                - class
+                type: object
+              message:
+                description: message explains a non-terminal phase (e.g. why the run
+                  is Waiting).
+                type: string
+              model:
+                description: Model is the model chosen for the run (ADR-0181 §3);
+                  nil when no pool is configured or the run has no tier.
+                properties:
+                  api:
+                    description: API is the upstream API the proxy reaches the model
+                      through (ADR-0189 §4); empty means chat-completions.
+                    type: string
+                  diversity:
+                    description: ModelDiversity states whether a run's model-family
+                      constraint was met (ADR-0181 §3).
+                    enum:
+                    - met
+                    - unmet
+                    - unconstrained
+                    type: string
+                  family:
+                    type: string
+                  model:
+                    type: string
+                  provider:
+                    type: string
+                  reason:
+                    description: Reason explains an unmet or met constraint.
+                    type: string
+                  tier:
+                    type: string
+                required:
+                - family
+                - model
+                - provider
+                - tier
+                type: object
+              observedGeneration:
+                description: observedGeneration is the spec generation this status
+                  reflects.
+                format: int64
+                type: integer
+              phase:
+                description: phase of the run.
+                enum:
+                - Pending
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              result:
+                description: result is the run's structured outcome (untrusted; validated
+                  by the controller).
+                properties:
+                  outcome:
+                    description: Outcome is the structured verdict the run reported,
+                      e.g. pass, fail, changes-requested.
+                    type: string
+                  questions:
+                    description: Questions the run asked, if it needs a human.
+                    items:
+                      type: string
+                    type: array
+                  summary:
+                    description: Summary is a human-readable summary.
+                    type: string
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

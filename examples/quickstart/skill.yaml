@@ -1,0 +1,16 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Skill
+metadata:
+  name: repository-briefing
+spec:
+  description: Research a repository and write a concise, cited project brief for a human reviewer.
+  instructions: |-
+    # Repository briefing
+
+    1. Read the work item's `signal` input before researching.
+    2. Inspect only the files needed to answer the request. Prefer the repository's own README and documentation.
+    3. Publish one `project-brief` artifact with exactly these top-level sections:
+       - `Summary`: the repository's purpose and the requested improvement in plain language.
+       - `Findings`: relevant existing behavior with repository-relative file citations.
+       - `Recommendations`: a small, ordered set of next steps, including uncertainties.
+    4. Distinguish observed facts from suggestions. Never invent files, behavior, or citations.

@@ -1,0 +1,17 @@
+# Apply this file after configuring the ModelProvider secret. It is deliberately not part of kustomization.yaml:
+# installing BELTWISE should not start model work or incur provider usage without an explicit request.
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: WorkItem
+metadata:
+  name: understand-beltwise
+spec:
+  title: Explain BELTWISE and suggest a first improvement
+  description: >-
+    Read the repository's user-facing documentation and source layout. Summarize what BELTWISE does,
+    identify one gap a new user is likely to notice, and recommend a small improvement.
+  sourceRef:
+    name: manual
+  workflowRef:
+    name: guided-review
+  repositoryRefs:
+    - name: beltwise

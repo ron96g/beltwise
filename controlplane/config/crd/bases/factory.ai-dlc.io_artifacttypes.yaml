@@ -1,0 +1,141 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: artifacttypes.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: ArtifactType
+    listKind: ArtifactTypeList
+    plural: artifacttypes
+    singular: artifacttype
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ArtifactType is a definition: a typed artifact's format and JSON Schema contract (ADR-0113 §2). It is a KRM resource
+          applied from the repository's artifacts/*.yaml; the control plane resolves it from the API server, never the
+          filesystem (AGENTS.md rule 22).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ArtifactType
+            properties:
+              collection:
+                description: Collection reports whether the artifact is a collection
+                  of items (e.g. a Unit manifest).
+                type: boolean
+              description:
+                description: Description is the type's human-readable purpose.
+                type: string
+              export:
+                description: Export says which exports include artifacts of this type
+                  (ADR-0177); absent means none.
+                properties:
+                  design:
+                    description: Design includes the type's live artifacts in a work
+                      item's design export.
+                    type: boolean
+                type: object
+              format:
+                description: Format is the artifact's format.
+                enum:
+                - markdown
+                - json
+                - yaml
+                - git-ref
+                type: string
+              markdown:
+                description: |-
+                  Markdown is the content contract of a markdown type (ADR-0146): the diagrams and sections it must contain, checked
+                  by `publish_artifact` (a missing or invalid one is a structured repair error).
+                properties:
+                  diagrams:
+                    description: Diagrams are the Mermaid diagrams the artifact must
+                      contain, one per requirement, each of one of its types.
+                    items:
+                      description: 'DiagramRequirement is one required Mermaid diagram:
+                        what it shows and which diagram types satisfy it.'
+                      properties:
+                        purpose:
+                          description: Purpose says what the diagram shows (named
+                            in the repair error).
+                          minLength: 1
+                          type: string
+                        types:
+                          description: Types are the Mermaid diagram types that satisfy
+                            it (any of).
+                          items:
+                            enum:
+                            - classDiagram
+                            - erDiagram
+                            - sequenceDiagram
+                            - flowchart
+                            - graph
+                            - stateDiagram
+                            - stateDiagram-v2
+                            - C4Context
+                            - C4Container
+                            - C4Component
+                            type: string
+                          minItems: 1
+                          type: array
+                      required:
+                      - purpose
+                      - types
+                      type: object
+                    maxItems: 8
+                    type: array
+                  requiredSections:
+                    description: RequiredSections are headings (any level, case-insensitive)
+                      the artifact must contain.
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                type: object
+              schema:
+                description: Schema is the optional JSON Schema (draft 2020-12) an
+                  artifact's content must conform to.
+                properties:
+                  jsonSchema:
+                    description: JSONSchema is the JSON Schema document (draft 2020-12),
+                      kept verbatim as a free-form object.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  version:
+                    description: Version is the schema's version string.
+                    type: string
+                required:
+                - jsonSchema
+                - version
+                type: object
+            required:
+            - format
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true

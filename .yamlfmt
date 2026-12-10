@@ -1,0 +1,20 @@
+# google/yamlfmt (pinned in controlplane/Makefile: YAMLFMT_VERSION). Shared with software-factory-manifests.
+# Run from the repository root: `make -C controlplane fmt-yaml` / `lint-yaml`.
+line_ending: lf
+doublestar: true
+gitignore_excludes: true
+exclude:
+  - controlplane/config/crd/bases/**
+  - controlplane/config/rbac/role.yaml
+  - controlplane/config/webhook/manifests.yaml
+  - "**/node_modules/**"
+  - "**/.next/**"
+  - ui/dist/**
+  - controlplane/bin/**
+  - controlplane/dist/**
+formatter:
+  type: basic
+  indent: 2
+  retain_line_breaks_single: true
+  include_document_start: false
+  scan_folded_as_literal: true

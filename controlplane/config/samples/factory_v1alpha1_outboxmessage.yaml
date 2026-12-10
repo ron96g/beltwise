@@ -1,0 +1,14 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: OutboxMessage
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: outboxmessage-sample
+spec:
+  sourceRef:
+    name: github-issues
+  externalId: "42"
+  action: comment
+  payload:
+    body: "**Software Factory needs more information** (stage `triage`):\n\n1. which environment?\n"

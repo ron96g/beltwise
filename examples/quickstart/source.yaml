@@ -1,0 +1,11 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata:
+  name: manual
+spec:
+  type: manual
+  defaults:
+    workflowRef:
+      name: guided-review
+    repositoryRefs:
+      - name: beltwise

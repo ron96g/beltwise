@@ -1,0 +1,147 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata: {name: pr-review-report}
+spec:
+  format: json
+  description: >
+    The review of one pull request (ADR-0094): a clear verdict (accepted, partially accepted, rejected) with its
+    rationale, what is accepted, what must change, and cited findings. Posted to the pull request after a human
+    approves (and may override) the verdict. A follow-up round (ADR-0172) answers each factory thread with a new reply
+    (addressed, follow-up or hand-over) and raises new findings only on lines the new commits changed.
+  schema:
+    version: "6" # ADR-0170: findings[].raisedBy, dropped
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      additionalProperties: false
+      required: [verdict, summary, rationale, accepted, requiredChanges, findings]
+      properties:
+        round:
+          enum: [initial, follow-up]
+          description: >
+            initial (default) is the pull request's first review; follow-up answers the author's replies and new
+            commits after it (ADR-0172).
+        threads:
+          description: >
+            Follow-up round only: one verdict per factory thread with a new reply (pr-context awaitingFactory), by its
+            threadId. addressed reacts, follow-up posts one more comment (only while the thread's factoryComments is
+            below 2), hand-over leaves the thread to a human.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [threadId, verdict]
+            properties:
+              threadId: {type: string, minLength: 1, maxLength: 200}
+              verdict: {enum: [addressed, follow-up, hand-over]}
+              body: {type: string, minLength: 5, maxLength: 2000, pattern: '\S', description: 'The follow-up comment (follow-up only).'}
+            allOf:
+              - if: {properties: {verdict: {const: follow-up}}}
+                then: {required: [body]}
+                else: {not: {required: [body]}}
+        verdict: {enum: [accepted, partially-accepted, rejected]}
+        summary: {type: string, minLength: 20, maxLength: 4000, pattern: '\S', description: 'What the change does, in one or two sentences.'}
+        rationale: {type: string, minLength: 20, maxLength: 2000, pattern: '\S', description: 'Why this verdict.'}
+        accepted:
+          description: Parts of the change that are fine as they are.
+          type: array
+          maxItems: 20
+          items: {type: string, minLength: 3, maxLength: 500}
+        requiredChanges:
+          description: What must change before the pull request can be accepted (empty when accepted).
+          type: array
+          maxItems: 20
+          items: {type: string, minLength: 5, maxLength: 1000}
+        findings:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [severity, message]
+            properties:
+              severity: {enum: [blocking, non-blocking]}
+              path:
+                type: string
+                minLength: 1
+                maxLength: 400
+                # A repository-relative file path only: no whitespace, no leading '/', no '..' segment, and no location
+                # suffix (':51', ':51-52', '#L51') — the location goes in line/startLine/side.
+                pattern: '^[^\s/]\S*$'
+                allOf:
+                  - not: {pattern: '(^|/)\.\.(/|$)'}
+                  - not: {pattern: ':[0-9]+(-[0-9]+)?$'}
+                  - not: {pattern: '#L[0-9]'}
+                description: >
+                  The repository-relative path of the file the finding is about, exactly as in the diff (e.g.
+                  `controlplane-api/internal/files/controller.go`). Never append a line or range to it — put the line in
+                  `line` (and the first line of a range in `startLine`). Omit `path` for a general finding that is not
+                  about one file (e.g. a verification note or a missing test across the change).
+              line:
+                type: integer
+                minimum: 1
+                description: >
+                  Line in the diff (head version, or base version with side old); becomes an inline comment. It must be
+                  an added, deleted or context line of a changed hunk. Omit it for file-level findings or untouched code
+                  (the finding then goes into the review body).
+              startLine: {type: integer, minimum: 1, description: 'First line of a multi-line comment; needs line.'}
+              side:
+                enum: [new, old]
+                description: >
+                  new (default) comments the head version, old the base version (a deleted line). Forge-neutral
+                  (ADR-0163).
+              message: {type: string, minLength: 5, maxLength: 2000}
+              suggestion:
+                type: string
+                maxLength: 4000
+                description: Replacement code for exactly the commented lines (head version); shown as an applicable suggestion.
+              raisedBy:
+                type: array
+                minItems: 1
+                maxItems: 16
+                description: >-
+                  ADR-0170: a fan-out judge only — the branch findings this finding merges, by branch name and finding id
+                  (from each branch-findings input). Never set family: the factory records the observed model family.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [branch, findingId]
+                  properties:
+                    branch: {type: string, minLength: 1, maxLength: 40}
+                    findingId: {type: string, minLength: 1, maxLength: 40}
+                    family: {type: string, maxLength: 40, description: 'Written by the factory (observed), never by an agent.'}
+            dependentRequired: {line: [path], startLine: [line], suggestion: [line]}
+        dropped:
+          type: array
+          maxItems: 200
+          description: >-
+            ADR-0170: a fan-out judge only — every branch finding not kept in findings, with why (duplicate of another,
+            out of scope, wrong). Every branch finding is either kept (raisedBy) or dropped.
+          items:
+            type: object
+            additionalProperties: false
+            required: [branch, findingId, reason]
+            properties:
+              branch: {type: string, minLength: 1, maxLength: 40}
+              findingId: {type: string, minLength: 1, maxLength: 40}
+              reason: {type: string, minLength: 3, maxLength: 500}
+      allOf:
+        # An initial review answers no thread.
+        - if: {not: {properties: {round: {const: follow-up}}, required: [round]}}
+          then: {properties: {threads: {type: array, maxItems: 0}}}
+        # The verdict must agree with the findings and the required changes.
+        - if: {properties: {verdict: {const: accepted}}}
+          then:
+            properties:
+              requiredChanges: {type: array, maxItems: 0}
+              findings: {type: array, not: {type: array, contains: {type: object, properties: {severity: {const: blocking}}}}}
+        - if: {properties: {verdict: {const: partially-accepted}}}
+          then:
+            properties:
+              accepted: {type: array, minItems: 1}
+              requiredChanges: {type: array, minItems: 1}
+        - if: {properties: {verdict: {const: rejected}}}
+          then:
+            properties:
+              requiredChanges: {type: array, minItems: 1}

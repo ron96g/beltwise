@@ -1,0 +1,105 @@
+event: response.created
+data: {"response":{"error":null,"id":"resp_1","incomplete_details":null,"model":"gpt-6.2-sol","object":"response","output":[],"status":"in_progress","usage":null},"sequence_number":0,"type":"response.created"}
+
+event: response.in_progress
+data: {"response":{"error":null,"id":"resp_1","incomplete_details":null,"model":"gpt-6.2-sol","object":"response","output":[],"status":"in_progress","usage":null},"sequence_number":1,"type":"response.in_progress"}
+
+event: response.output_item.added
+data: {"item":{"content":[],"id":"item_1","role":"assistant","status":"in_progress","type":"message"},"output_index":0,"sequence_number":2,"type":"response.output_item.added"}
+
+event: response.content_part.added
+data: {"content_index":0,"item_id":"item_1","output_index":0,"part":{"text":"","type":"output_text"},"sequence_number":3,"type":"response.content_part.added"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"-","item_id":"item_1","output_index":0,"sequence_number":4,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" **","item_id":"item_1","output_index":0,"sequence_number":5,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"Paris","item_id":"item_1","output_index":0,"sequence_number":6,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":":**","item_id":"item_1","output_index":0,"sequence_number":7,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" Sunny","item_id":"item_1","output_index":0,"sequence_number":8,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":",","item_id":"item_1","output_index":0,"sequence_number":9,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" ","item_id":"item_1","output_index":0,"sequence_number":10,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"20","item_id":"item_1","output_index":0,"sequence_number":11,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"\u00b0C","item_id":"item_1","output_index":0,"sequence_number":12,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" (","item_id":"item_1","output_index":0,"sequence_number":13,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"68","item_id":"item_1","output_index":0,"sequence_number":14,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"\u00b0F","item_id":"item_1","output_index":0,"sequence_number":15,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":")\n","item_id":"item_1","output_index":0,"sequence_number":16,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"-","item_id":"item_1","output_index":0,"sequence_number":17,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" **","item_id":"item_1","output_index":0,"sequence_number":18,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"Berlin","item_id":"item_1","output_index":0,"sequence_number":19,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":":**","item_id":"item_1","output_index":0,"sequence_number":20,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" Rain","item_id":"item_1","output_index":0,"sequence_number":21,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"y","item_id":"item_1","output_index":0,"sequence_number":22,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":",","item_id":"item_1","output_index":0,"sequence_number":23,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" ","item_id":"item_1","output_index":0,"sequence_number":24,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"12","item_id":"item_1","output_index":0,"sequence_number":25,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"\u00b0C","item_id":"item_1","output_index":0,"sequence_number":26,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":" (","item_id":"item_1","output_index":0,"sequence_number":27,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"54","item_id":"item_1","output_index":0,"sequence_number":28,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":"\u00b0F","item_id":"item_1","output_index":0,"sequence_number":29,"type":"response.output_text.delta"}
+
+event: response.output_text.delta
+data: {"content_index":0,"delta":")","item_id":"item_1","output_index":0,"sequence_number":30,"type":"response.output_text.delta"}
+
+event: response.output_text.done
+data: {"content_index":0,"item_id":"item_1","output_index":0,"sequence_number":31,"text":"- **Paris:** Sunny, 20\u00b0C (68\u00b0F)\n- **Berlin:** Rainy, 12\u00b0C (54\u00b0F)","type":"response.output_text.done"}
+
+event: response.content_part.done
+data: {"content_index":0,"item_id":"item_1","output_index":0,"part":{"text":"- **Paris:** Sunny, 20\u00b0C (68\u00b0F)\n- **Berlin:** Rainy, 12\u00b0C (54\u00b0F)","type":"output_text"},"sequence_number":32,"type":"response.content_part.done"}
+
+event: response.output_item.done
+data: {"item":{"content":[{"text":"- **Paris:** Sunny, 20\u00b0C (68\u00b0F)\n- **Berlin:** Rainy, 12\u00b0C (54\u00b0F)","type":"output_text"}],"id":"item_1","role":"assistant","status":"completed","type":"message"},"output_index":0,"sequence_number":33,"type":"response.output_item.done"}
+
+event: response.completed
+data: {"response":{"error":null,"id":"resp_1","incomplete_details":null,"model":"gpt-6.2-sol","object":"response","output":[{"content":[{"text":"- **Paris:** Sunny, 20\u00b0C (68\u00b0F)\n- **Berlin:** Rainy, 12\u00b0C (54\u00b0F)","type":"output_text"}],"id":"item_1","role":"assistant","status":"completed","type":"message"}],"status":"completed","usage":{"input_tokens":137,"output_tokens":31,"total_tokens":168}},"sequence_number":34,"type":"response.completed"}
+

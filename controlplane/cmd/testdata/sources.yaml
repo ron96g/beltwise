@@ -1,0 +1,36 @@
+# Fixture (ADR-0195): one Source per type the factory supports, so the connector-registry guard runs without the
+# manifests repository. The manifests repository checks its authored Source types against the same list.
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: issues}
+spec: {type: github}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: prs}
+spec: {type: github-pr}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: gl-issues}
+spec: {type: gitlab}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: gl-mrs}
+spec: {type: gitlab-mr}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: jira-main}
+spec: {type: jira}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: manual}
+spec: {type: manual}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata: {name: internal}
+spec: {type: internal}

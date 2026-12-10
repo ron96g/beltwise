@@ -1,0 +1,112 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  - services
+  verbs:
+  - get
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - agentruns
+  - approvals
+  - artifacts
+  - checkruns
+  - clarifications
+  - feedbacks
+  - outboxmessages
+  - workitems
+  - workspaces
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - agentruns/finalizers
+  - artifacts/finalizers
+  - checkruns/finalizers
+  - feedbacks/finalizers
+  - outboxmessages/finalizers
+  - workspaces/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - agentruns/status
+  - approvals/status
+  - artifacts/status
+  - checkruns/status
+  - clarifications/status
+  - discussions/status
+  - explanations/status
+  - feedbacks/status
+  - outboxmessages/status
+  - workitems/status
+  - workspaces/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - agents
+  - approvalpolicies
+  - artifacttypes
+  - modelproviders
+  - repositories
+  - sandboxprofiles
+  - skills
+  - sources
+  - workflows
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - discussions
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - factory.ai-dlc.io
+  resources:
+  - explanations
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - node.k8s.io
+  resources:
+  - runtimeclasses
+  verbs:
+  - get
+  - list

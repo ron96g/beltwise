@@ -1,0 +1,11 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: source-sample
+spec:
+  type: manual
+  defaults:
+    workflowRef: {name: factory-plan}

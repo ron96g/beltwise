@@ -1,0 +1,134 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agents.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.role
+      name: Role
+      type: string
+    - jsonPath: .spec.model.tier
+      name: Tier
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Agent is a definition CRD: an AI persona that does work within a phase (ADR-0117 §1). It is a KRM resource applied
+          from the repository's agents/*.md (frontmatter → spec, body → prompt); the control plane resolves it from the API
+          server, never the filesystem (AGENTS.md rule 22), and the data plane materializes it as OpenCode config (ADR-0118 §1).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Agent
+            properties:
+              humanCounterpart:
+                description: |-
+                  HumanCounterpart is the human role that validates the agent's output. It is a declared field with a deferred
+                  consumer: M18's role-based gate approvers read it (AGENTS.md rule 13).
+                properties:
+                  role:
+                    description: Role is the human role's name.
+                    type: string
+                required:
+                - role
+                type: object
+              maxSteps:
+                description: |-
+                  MaxSteps is the agent's model-step budget (ADR-0118 §2): the run's budget when the step declares none. A
+                  planner-shaped agent (research plus several schema-typed outputs) needs more than a short default, so it can
+                  raise it here; a step's own MaxSteps overrides it, and the factory default applies when neither is set.
+                format: int32
+                minimum: 1
+                type: integer
+              mode:
+                default: primary
+                description: |-
+                  Mode is how the agent may run: `primary` (a stage agent, the default), `subagent` (launched by another agent) or
+                  `all` (either). It maps to OpenCode's agent mode (ADR-0118 §6): a `subagent`/`all` agent is delivered to a run as
+                  a launchable subagent, so a primary can delegate an exploratory step to a fresh child session.
+                enum:
+                - primary
+                - subagent
+                - all
+                type: string
+              model:
+                description: Model is the model tier the agent requests (never a vendor
+                  or model name; AGENTS.md rule 17).
+                properties:
+                  tier:
+                    description: Tier is the model tier the agent requests (e.g. reasoning,
+                      coding, fast).
+                    type: string
+                required:
+                - tier
+                type: object
+              prompt:
+                description: |-
+                  Prompt is the agent's system prompt: the authored Markdown body (ADR-0118 §2). The data plane materializes it as
+                  `.opencode/agents/<name>.md`, so OpenCode loads it natively.
+                type: string
+              role:
+                description: Role is the agent's human-readable role.
+                type: string
+              skillRefs:
+                description: |-
+                  SkillRefs are the skills the agent may use. The run delivers them as OpenCode config; OpenCode advertises only
+                  their description and loads their body just in time (ADR-0118 §3).
+                items:
+                  description: LocalRef is a typed reference to another resource in
+                    the same namespace.
+                  properties:
+                    name:
+                      description: Name of the referenced resource.
+                      type: string
+                    namespace:
+                      description: Namespace; defaults to the referring object's namespace.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              tools:
+                description: Tools are the tool names the agent may use (its declared
+                  tools, narrowed by the factory).
+                items:
+                  type: string
+                type: array
+            required:
+            - prompt
+            - role
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

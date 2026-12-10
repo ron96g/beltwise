@@ -1,0 +1,403 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: repositories.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Repository
+    listKind: RepositoryList
+    plural: repositories
+    singular: repository
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.git.defaultBranch
+      name: DefaultBranch
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Repository is a definition CRD: where a repository's code comes from, how a workspace is based on it and the checks
+          a gate may ask for (ADR-0115 §1). It is a KRM resource applied from the repository's repositories/*.yaml; the
+          control plane resolves it from the API server, never the filesystem (AGENTS.md rule 22).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Repository
+            properties:
+              approvalPolicyRefs:
+                description: |-
+                  ApprovalPolicyRefs narrow the approval policies a gate references for this repository (ADR-0180 §1): the
+                  effective set is the intersection, so a repository never widens it. Absent: no narrowing; [] : no policy.
+                items:
+                  type: string
+                type: array
+              checks:
+                additionalProperties:
+                  description: |-
+                    RepositoryCheck is one named command a repository declares under `spec.checks`, run by the automated gate
+                    (ADR-0103). `resultFormat`, `rerunFailed` and `scoped` are declared so they are not pruned; the fields with no
+                    consumer yet are deferred (ADR-0103 §5).
+                  properties:
+                    command:
+                      description: Command is the shell command to run for this check.
+                      type: string
+                    description:
+                      description: Description says what the check proves; the planner
+                        reads it to choose readiness checks (ADR-0147).
+                      type: string
+                    rerunFailed:
+                      description: RerunFailed is the command that re-runs only the
+                        tests a previous run failed.
+                      type: string
+                    resultFormat:
+                      description: ResultFormat names the check's result format (e.g.
+                        node-test-tap, npm-audit-json).
+                      type: string
+                    scoped:
+                      description: |-
+                        Scoped reports whether the check follows the module scope (ADR-0155): it gets FACTORY_SCOPE, FACTORY_MODULES and
+                        FACTORY_MODULE_PATHS, runs ScopedCommand when the scope is narrowed, and is not applicable when nothing it
+                        builds changed.
+                      type: boolean
+                    scopedCommand:
+                      description: |-
+                        ScopedCommand runs instead of Command when the scope is narrowed to modules (changed/affected); FACTORY_MODULES
+                        and FACTORY_MODULE_PATHS are then never empty. Command runs for a full scope.
+                      type: string
+                    timeoutMs:
+                      description: TimeoutMs bounds the check's wall-clock time in
+                        milliseconds; 0 means no timeout.
+                      type: integer
+                  required:
+                  - command
+                  type: object
+                description: Checks are the named commands a gate may ask for, keyed
+                  by check name.
+                type: object
+              context:
+                description: Context is the documentation and owners an agent reads
+                  for this repository.
+                properties:
+                  docs:
+                    description: Docs are the documentation paths an agent reads.
+                    items:
+                      type: string
+                    type: array
+                  owners:
+                    description: Owners are the teams responsible for the repository.
+                    items:
+                      description: RepositoryOwner is one team responsible for a repository.
+                      properties:
+                        role:
+                          description: Role is the owner's role (e.g. tech-lead).
+                          type: string
+                        team:
+                          description: Team is the owning team.
+                          type: string
+                      required:
+                      - role
+                      type: object
+                    type: array
+                type: object
+              git:
+                description: Git is the upstream the factory records for provenance
+                  and pushes branches to.
+                properties:
+                  commit:
+                    description: Commit configures the publication commit's hooks
+                      and message convention (ADR-0092).
+                    properties:
+                      convention:
+                        description: Convention is the commit message convention (e.g.
+                          conventional).
+                        type: string
+                      hooks:
+                        description: Hooks is the hook set the publication commit
+                          runs (e.g. pre-commit).
+                        type: string
+                    type: object
+                  defaultBranch:
+                    description: DefaultBranch is the upstream default branch.
+                    type: string
+                  secretRef:
+                    description: SecretRef selects the Secret key holding the push
+                      token.
+                    properties:
+                      key:
+                        description: Key within the Secret's data.
+                        minLength: 1
+                        type: string
+                      name:
+                        description: Name of the Secret.
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  url:
+                    description: URL is the upstream URL.
+                    type: string
+                required:
+                - url
+                type: object
+              index:
+                description: Index configures code search / embeddings for the code-researcher.
+                properties:
+                  enabled:
+                    description: Enabled reports whether the index is built.
+                    type: boolean
+                  exclude:
+                    description: Exclude are the globs to skip.
+                    items:
+                      type: string
+                    type: array
+                  include:
+                    description: Include are the globs to index.
+                    items:
+                      type: string
+                    type: array
+                  refreshOn:
+                    description: RefreshOn are the events that rebuild the index (e.g.
+                      push).
+                    items:
+                      type: string
+                    type: array
+                  type:
+                    description: Type is the index backend (e.g. ripgrep).
+                    type: string
+                type: object
+              local:
+                description: Local is the local checkout workspaces fork from.
+                properties:
+                  path:
+                    description: Path is the local checkout to fork from.
+                    type: string
+                required:
+                - path
+                type: object
+              moduleScope:
+                description: ModuleScope is the repository-maintained dependency graph
+                  and the paths that force full validation.
+                properties:
+                  extraNonBuildPaths:
+                    description: ExtraNonBuildPaths extend the non-build globs (the
+                      defaults or NonBuildPaths).
+                    items:
+                      type: string
+                    type: array
+                  graph:
+                    description: 'Graph is deprecated and ignored (ADR-0155: a graph-file
+                      detector is a seam); kept so existing definitions apply.'
+                    type: string
+                  nonBuildPaths:
+                    description: 'NonBuildPaths replace the default non-build globs
+                      (docs/**, root *.md, LICENSES/**): paths that are metadata.'
+                    items:
+                      type: string
+                    type: array
+                  sharedPaths:
+                    description: SharedPaths are repository-relative globs whose change
+                      forces full validation.
+                    items:
+                      type: string
+                    type: array
+                  type:
+                    description: |-
+                      Type is how modules are discovered: auto (default: the first detector that matches), a detector name
+                      (go-modules), or none (always full).
+                    enum:
+                    - auto
+                    - go-modules
+                    - none
+                    type: string
+                type: object
+              observability:
+                description: |-
+                  Observability lets the SRE/code-researcher map runtime errors to code. The settings differ per monitoring
+                  backend, so unknown fields are preserved (ADR-0115 §3).
+                properties:
+                  logs:
+                    description: Logs is how to reach the service's logs.
+                    properties:
+                      provider:
+                        description: Provider is the log backend (e.g. loki).
+                        type: string
+                      selector:
+                        description: Selector is the backend-specific log selector.
+                        type: string
+                    type: object
+                  service:
+                    description: Service is the service name as the monitoring backend
+                      knows it.
+                    type: string
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              pullRequests:
+                description: PullRequests configures how the factory treats its pull
+                  requests on this repository (ADR-0173).
+                properties:
+                  feedback:
+                    description: Feedback configures which review feedback starts
+                      a feedback round.
+                    properties:
+                      allowedBots:
+                        description: |-
+                          AllowedBots are the bot logins whose reviews and threads start a round like a human's. Matched exactly, ignoring
+                          case (forge logins are case-insensitive).
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: set
+                    type: object
+                  review:
+                    description: Review configures how the factory reviews pull requests
+                      of this repository (ADR-0211).
+                    properties:
+                      autoRebase:
+                        description: |-
+                          AutoRebase re-pins a review item at the pull request's new head and restarts it from its first stage, without a
+                          human click, while the review is still before its verdict. Default false (the console's manual re-review).
+                        type: boolean
+                      settleSeconds:
+                        description: |-
+                          SettleSeconds is how long the new head must stay unchanged before the automatic re-review starts (default 120,
+                          as the feedback watcher's settle window, ADR-0164).
+                        format: int32
+                        maximum: 86400
+                        minimum: 0
+                        type: integer
+                    type: object
+                type: object
+              review:
+                description: Review configures how generated files are recognised
+                  (ADR-0095 §7).
+                properties:
+                  generatedPaths:
+                    description: GeneratedPaths are the generated files without a
+                      "DO NOT EDIT" header.
+                    items:
+                      type: string
+                    type: array
+                type: object
+              sandboxRef:
+                description: SandboxRef names the default SandboxProfile for agents
+                  working on this repository.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              verification:
+                description: Verification is the configured checks per verification
+                  tier.
+                properties:
+                  autoWaive:
+                    description: AutoWaive are the Git-declared policy waivers (ADR-0067).
+                    items:
+                      description: 'AutoWaive is a Git-declared policy waiver (ADR-0067):
+                        a check waived automatically when its condition holds.'
+                      properties:
+                        check:
+                          description: Check is the check to waive.
+                          type: string
+                        followUp:
+                          description: FollowUp is the artifact a waived finding becomes
+                            (e.g. finding).
+                          type: string
+                        when:
+                          description: When is the condition under which the check
+                            is waived (e.g. pre-existing).
+                          type: string
+                      required:
+                      - check
+                      - when
+                      type: object
+                    type: array
+                  minScope:
+                    description: |-
+                      MinScope: full widens every check except a Unit's readiness to full (ADR-0155, ADR-0206); affected is deprecated
+                      and has no effect (checks run only the changed modules).
+                    enum:
+                    - affected
+                    - full
+                    type: string
+                  preflightChecks:
+                    description: PreflightChecks are the same-environment prerequisites.
+                    items:
+                      type: string
+                    type: array
+                  preparationChecks:
+                    description: PreparationChecks prepare the candidate on entry,
+                      before a stage's review.
+                    items:
+                      type: string
+                    type: array
+                  readinessChecks:
+                    description: ReadinessChecks are the checks an approved Unit manifest
+                      may require as construction-readiness evidence.
+                    items:
+                      type: string
+                    type: array
+                  requiredChecks:
+                    description: RequiredChecks are the checks a verification gate
+                      requires.
+                    items:
+                      type: string
+                    type: array
+                  waivableChecks:
+                    description: WaivableChecks are the checks an approved policy
+                      waiver may skip.
+                    items:
+                      type: string
+                    type: array
+                type: object
+              workspace:
+                description: Workspace is how a workspace is based on the repository.
+                properties:
+                  baseRef:
+                    description: BaseRef is the ref a workspace is based on.
+                    type: string
+                  setup:
+                    description: Setup are the commands run once in a fresh workspace.
+                    items:
+                      type: string
+                    type: array
+                type: object
+            type: object
+            x-kubernetes-validations:
+            - message: a repository needs a git remote or a local path
+              rule: has(self.git) || has(self.local)
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

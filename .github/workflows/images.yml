@@ -1,0 +1,106 @@
+name: Images
+
+# Builds the component images and pushes them to GHCR ($IMAGE_PREFIX-<component>).
+# Pull requests build only; pushes to main/next and version tags also push.
+on:
+  push:
+    branches: [main, next]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+  # Called by release.yml with the version semantic-release just published.
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Renamed to ghcr.io/ron96g/beltwise at the full release.
+  IMAGE_PREFIX: ghcr.io/ron96g/beltwise
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: manager # the manager and the egress proxy (same image)
+            context: controlplane
+          - name: runner
+            context: dataplane
+          - name: console
+            context: ui
+    outputs:
+      prefix: ${{ steps.prefix.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: prefix
+        run: echo "value=${IMAGE_PREFIX}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.prefix.outputs.value }}-${{ matrix.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=sha,format=long
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # The toolchain images extend the pushed runner image (ADR-0204), so they build only when it was pushed.
+  toolchains:
+    needs: images
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [go, node, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ needs.images.outputs.prefix }}-runner-${{ matrix.toolchain }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=sha,format=long
+      - uses: docker/build-push-action@v6
+        with:
+          context: dataplane/images/${{ matrix.toolchain }}
+          build-args: BASE_IMAGE=${{ needs.images.outputs.prefix }}-runner:sha-${{ github.sha }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=runner-${{ matrix.toolchain }}
+          cache-to: type=gha,mode=max,scope=runner-${{ matrix.toolchain }}

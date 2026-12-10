@@ -1,0 +1,24 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: factory-plan-demo
+  annotations:
+    description: >-
+      A minimal v2 planning workflow (ADR-0113): one planner stage produces a typed implementation-plan artifact,
+      then a human approves it at the plan gate. The full v1 planning contract (decision sheet, revocable answers,
+      approval fingerprint, review loop) is deferred to the Units increment.
+spec:
+  phases:
+    - name: planning
+      stages:
+        - name: plan
+          agentRef: {name: planner}
+          outputs: [implementation-plan]
+        - name: plan-approval
+          gate:
+            type: human-approval
+            approvers: [{role: product-owner}]
+    - name: construction
+      stages:
+        - name: implement
+          agentRef: {name: developer}
