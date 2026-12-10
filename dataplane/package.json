@@ -15,6 +15,6 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@opencode/sdk": "^2.4.2"
+    "@opencode/sdk": "^2.5.1"
   }
 }
