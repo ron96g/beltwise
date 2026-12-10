@@ -1,0 +1,197 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: improvement-proposal
+spec:
+  format: markdown
+  description: Evidence-backed proposed workflow improvement; not implementation or publication authority.
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: improvement-review
+spec:
+  format: markdown
+  description: Independent challenge of an improvement proposal and its supporting and contradicting evidence.
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata: {name: retrospective-evidence}
+spec:
+  format: json
+  description: "The factory's observed record over a retrospective's window, recorded by the control plane (ADR-0196 §1): every item except the retrospectives, grouped by workflow/stage/agent with rejected gates, submitted feedback, publish refusals, failed checks and stopped items (each naming its run/item); a table of registered metrics per scope (the baselines); and the measured effect of earlier accepted action items. Bounded (`truncated`), redacted; an empty window has empty sets."
+  schema:
+    version: "1"
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      required: [window, items, groups, metrics, previousActionItems, truncated]
+      properties:
+        window:
+          type: object
+          required: [from, to, days]
+          properties:
+            from: {type: string}
+            to: {type: string}
+            days: {type: integer}
+        excludedWorkflow: {type: string}
+        items: {type: array, items: {type: object}}
+        groups: {type: array, items: {type: object}}
+        answeredClarifications: {type: integer}
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [metric, scope, value, samples]
+            properties:
+              metric: {type: string}
+              scope: {$ref: '#/$defs/scope'}
+              value: {type: number}
+              samples: {type: integer}
+              versions: {type: array, items: {type: string}}
+        previousActionItems:
+          type: array
+          items:
+            type: object
+            required: [retrospective, actionItem, metric, scope, baseline, current, verdict]
+            properties:
+              retrospective: {type: string}
+              actionItem: {type: string}
+              proposal: {type: string}
+              metric: {type: string}
+              scope: {$ref: '#/$defs/scope'}
+              baseline: {type: object}
+              target: {type: number}
+              current: {type: object}
+              minSamples: {type: integer}
+              verdict: {type: string, enum: [improved, regressed, no-change, insufficient-data, not-applied]}
+        thresholds: {type: string}
+        truncated: {type: boolean}
+      $defs:
+        scope:
+          type: object
+          required: [kind, name]
+          properties:
+            kind: {type: string, enum: [agent, skill, stage, workflow, artifactType]}
+            name: {type: string}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata: {name: retrospective-report}
+spec:
+  format: json
+  description: "A retrospective's findings (ADR-0196 §2): what went well, the issues, and one decision per action item (accept or reject; Other with a note edits it) targeting a definition, citing evidence by run/item name, with an expected effect on a registered metric. The factory fills each baseline and `previousEffects` from its own record."
+  schema:
+    version: "1"
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      required: [window, summary, wentWell, issues, decisions]
+      properties:
+        window: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+        wentWell:
+          type: array
+          maxItems: 20
+          items: {type: string, minLength: 1, maxLength: 1000}
+        issues:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, evidence]
+            properties:
+              title: {type: string, minLength: 1, maxLength: 300}
+              detail: {type: string, maxLength: 3000}
+              evidence: {type: array, minItems: 1, maxItems: 20, items: {type: string, minLength: 1, maxLength: 300}}
+        decisions:
+          type: array
+          maxItems: 20
+          description: Only open action items — a decided one goes to `resolved` verbatim from the decision ledger.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, question, options, rationale, required, target, problem, evidence, proposal, expectedEffect]
+            properties:
+              id: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$'}
+              question: {type: string, minLength: 1, maxLength: 2000, pattern: '\S'}
+              options:
+                type: array
+                description: Always [accept, reject]; a human edits through Other with a note.
+                prefixItems: [{const: accept}, {const: reject}]
+                minItems: 2
+                maxItems: 2
+              recommendation: {type: string, enum: [accept, reject]}
+              rationale: {type: string, minLength: 1, maxLength: 3000, pattern: '\S'}
+              required: {type: boolean}
+              target: {$ref: '#/$defs/target'}
+              problem: {type: string, minLength: 1, maxLength: 3000, pattern: '\S'}
+              evidence: {type: array, minItems: 1, maxItems: 20, items: {type: string, minLength: 1, maxLength: 300}}
+              proposal: {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+              expectedEffect: {$ref: '#/$defs/effect'}
+        resolved:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, question, choice, appliedIn]
+            properties:
+              id: {type: string}
+              question: {type: string}
+              choice: {type: string}
+              note: {type: string}
+              appliedIn: {type: string}
+              target: {$ref: '#/$defs/target'}
+              problem: {type: string}
+              evidence: {type: array, items: {type: string}}
+              proposal: {type: string}
+              expectedEffect: {$ref: '#/$defs/effect'}
+        previousEffects:
+          type: array
+          description: Filled by the factory from the evidence — the measured effect of earlier accepted action items.
+          items: {type: object}
+      $defs:
+        target:
+          type: object
+          additionalProperties: false
+          required: [kind, name]
+          properties:
+            kind: {type: string, enum: [Agent, Skill, Workflow, ArtifactType]}
+            name: {type: string, minLength: 1}
+        effect:
+          type: object
+          additionalProperties: false
+          required: [metric, scope, target]
+          properties:
+            metric: {type: string, enum: [attempts-to-ready, blocked-or-failed, feedback-notes, gate-rejections, publish-refusals, run-duration]}
+            scope:
+              type: object
+              additionalProperties: false
+              required: [kind, name]
+              properties:
+                kind: {type: string, enum: [agent, skill, stage, workflow, artifactType]}
+                name: {type: string, minLength: 1}
+            target: {type: number, minimum: 0}
+            minSamples: {type: integer, minimum: 1}
+            baseline:
+              type: object
+              description: Filled by the factory from the evidence's metric table; never trusted from the agent.
+            display:
+              type: object
+              description: Filled by the factory - the metric's registered display (label, unit, direction, sample noun).
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata: {name: accepted-action-items}
+spec:
+  format: json
+  description: "The action items a human accepted (or edited through Other with a note) on the item's retrospective report, recorded by the control plane (ADR-0196 §3); rejected and undecided ones are never included."
+  schema:
+    version: "1"
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      required: [actionItems]
+      properties:
+        actionItems: {type: array, minItems: 1, items: {type: object, required: [id, choice]}}

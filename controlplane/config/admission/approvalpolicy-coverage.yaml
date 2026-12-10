@@ -1,0 +1,44 @@
+# ADR-0180: an ApprovalPolicy whose selector covers every human-decided gate type (or every gate type) can remove the
+# human entirely. That is allowed, never silent: admission accepts it with a warning. A ValidatingAdmissionPolicy (the
+# platform primitive, no webhook server) in Warn mode. It also warns for a policy that can never approve because
+# none of its rules is computed by the control plane. The lists are tested against the registries.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: approvalpolicy-covers-every-human-gate
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["approvalpolicies"]
+  validations:
+    - expression: >-
+        has(object.spec.selector) && has(object.spec.selector.gateTypes) && size(object.spec.selector.gateTypes) > 0 &&
+        !(['human-approval', 'verification-plan-review', 'verification-candidate-review', 'ticket-publication',
+        'retrospective-review'].all(t, t in object.spec.selector.gateTypes))
+      messageExpression: >-
+        'approval policy ' + object.metadata.name + ' covers every human gate: in ' + object.spec.mode +
+        ' mode it can approve every human-decided gate type without a person (ADR-0180)'
+    - expression: >-
+        object.spec.rules.exists(r, r.signal in ['changed-paths', 'checks', 'diff-size'])
+      messageExpression: >-
+        'approval policy ' + object.metadata.name + ' has no rule computed by the control plane (changed-paths,
+        checks, diff-size): agent-derived signals only make a policy stricter, so it never approves
+        (ADR-0180)'
+    - expression: >-
+        !object.spec.rules.exists(r, r.signal == 'checks') ||
+        object.spec.rules.exists(r, r.signal == 'changed-paths')
+      messageExpression: >-
+        'approval policy ' + object.metadata.name + ' uses checks without a changed-paths rule: the checks run on the
+        agent-authored candidate, which may edit its own build and test definitions (ADR-0180)'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: approvalpolicy-covers-every-human-gate
+spec:
+  policyName: approvalpolicy-covers-every-human-gate
+  validationActions: [Warn]

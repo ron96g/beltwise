@@ -1,0 +1,12 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workspace
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: workspace-sample
+spec:
+  workItemRef:
+    name: item-1
+  repositoryRef:
+    name: software-factory

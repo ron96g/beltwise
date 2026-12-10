@@ -1,0 +1,258 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: checkruns.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: CheckRun
+    listKind: CheckRunList
+    plural: checkruns
+    singular: checkrun
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: CheckRun is one named repository check executed against a candidate
+          commit in an isolated sandbox (ADR-0103).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of CheckRun
+            properties:
+              check:
+                description: Check names a Repository.spec.checks entry to run.
+                type: string
+              commit:
+                description: Commit is the candidate commit to run the check against
+                  (the agent run's ingested exportRef).
+                type: string
+              repositoryRef:
+                description: RepositoryRef is the repository whose check definition
+                  (spec.checks) names the command.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              scopeTier:
+                description: |-
+                  ScopeTier marks a Unit's readiness check (changed), which verification.minScope never widens. Every scoped check
+                  runs only the changed modules (ADR-0206); affected is deprecated and treated like the default (kept so existing
+                  CheckRuns stay valid).
+                enum:
+                - changed
+                - affected
+                type: string
+              timeoutSeconds:
+                description: TimeoutSeconds bounds the check's wall-clock time; a
+                  timeout is a failure.
+                format: int32
+                minimum: 1
+                type: integer
+              workItemRef:
+                description: WorkItemRef is the item the check verifies.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - check
+            - commit
+            - repositoryRef
+            - workItemRef
+            type: object
+          status:
+            description: status defines the observed state of CheckRun
+            properties:
+              conditions:
+                description: conditions represent the current state of the CheckRun
+                  resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              evidence:
+                description: evidence is the check's captured result and output.
+                properties:
+                  exitCode:
+                    description: ExitCode is the command's exit code (-1 when it could
+                      not run).
+                    type: integer
+                  log:
+                    description: Log is the captured stdout+stderr, clipped to a bounded
+                      size; a truncated log is marked.
+                    type: string
+                  result:
+                    description: Result is the verdict derived from the exit code
+                      (pass when it exited zero).
+                    enum:
+                    - pass
+                    - fail
+                    type: string
+                required:
+                - exitCode
+                - log
+                - result
+                type: object
+              failureClass:
+                description: |-
+                  FailureClass says why a failed check failed (ADR-0156): check (the command ran and failed — the agent can fix
+                  it) or infrastructure (it never ran properly: the sandbox, the commit or a declared tool — a human must).
+                enum:
+                - check
+                - infrastructure
+                type: string
+              isolation:
+                description: Isolation is the isolation the check's sandbox effectively
+                  got (ADR-0198 §4).
+                properties:
+                  canaryExempt:
+                    description: |-
+                      CanaryExempt names the network-canary probes the operator exempted for the pod's cluster (kind only,
+                      ADR-0187 §5): what the isolation was NOT checked for.
+                    items:
+                      type: string
+                    type: array
+                  class:
+                    description: Class is the isolation class (gvisor, kata, runc;
+                      bwrap on the bwrap backend).
+                    type: string
+                  runtimeClass:
+                    description: RuntimeClass is the cluster RuntimeClass the pod
+                      ran under; empty for the default runtime or bwrap.
+                    type: string
+                required:
+                - class
+                type: object
+              message:
+                description: message explains a non-Succeeded phase (why the check
+                  failed or could not run).
+                type: string
+              observedGeneration:
+                description: observedGeneration is the spec generation this status
+                  reflects.
+                format: int64
+                type: integer
+              phase:
+                description: phase of the check run.
+                enum:
+                - Pending
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              result:
+                description: result is the check's verdict, when the command ran.
+                enum:
+                - pass
+                - fail
+                type: string
+              scope:
+                description: Scope is the module scope a scoped check ran with (ADR-0155).
+                properties:
+                  mode:
+                    type: string
+                  modules:
+                    items:
+                      type: string
+                    type: array
+                  reason:
+                    type: string
+                required:
+                - mode
+                - reason
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

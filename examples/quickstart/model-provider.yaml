@@ -1,0 +1,15 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+spec:
+  type: openai-compatible
+  baseUrl: https://api.openai.com/v1
+  secretRef:
+    name: openai
+    key: api-key
+  default: true
+  models:
+    reasoning: gpt-5.1
+    coding: gpt-5.1
+    fast: gpt-5.1-mini

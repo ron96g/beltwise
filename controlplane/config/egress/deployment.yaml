@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controlplane-factory-egress
+  namespace: controlplane-system
+  labels:
+    app.kubernetes.io/name: factory-egress
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory-egress
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory-egress
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: egress
+          image: controller:latest
+          command: [/egress]
+          args:
+            - --listen=:3128
+            - --runtime-url=https://controlplane-factory-runtime.controlplane-system.svc:9443
+            - --runtime-server-name=factory-runtime
+            - --runtime-ca=/var/run/factory/runtime-ca/ca.crt
+          ports:
+            - name: proxy
+              containerPort: 3128
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: runtime-ca
+              mountPath: /var/run/factory/runtime-ca
+              readOnly: true
+      volumes:
+        - name: runtime-ca
+          secret:
+            secretName: factory-runtime-ca

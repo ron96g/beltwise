@@ -1,0 +1,17 @@
+# The manager's rights in the run namespace — and only there: it creates and removes the pods, their token Secrets
+# and job ConfigMaps, lists them (recovery and the orphan reaper) and reads a pod's log tail (diagnostics). It creates
+# the per-profile shared check cache claims and reads them; it never deletes one (ADR-0203).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: factory-manager
+rules:
+  - apiGroups: [""]
+    resources: [pods, secrets, configmaps]
+    verbs: [get, list, create, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create]

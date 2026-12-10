@@ -1,0 +1,92 @@
+# ADR-0014: agents declare a tier; providers map tiers to models.
+# A provider is used only if its secret resolves (env var, ADR-0015), e.g. OPENAI_API_KEY.
+# Defaults are preferred; among them the first one whose secret resolves wins. ADR-0181: a tier maps to a model string
+# or to candidates [{model, family}]; a run's model is chosen once from the pool of every usable provider.
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+spec:
+  type: openai-compatible
+  baseUrl: https://api.openai.com/v1
+  secretRef: {name: openai, key: api-key}
+  models:
+    reasoning: gpt-5.1
+    coding: gpt-5.1
+    fast: gpt-5.1-mini
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: anthropic
+spec:
+  type: anthropic
+  baseUrl: https://api.anthropic.com
+  secretRef: {name: anthropic, key: api-key}
+  models:
+    reasoning: claude-opus-4-5
+    coding: claude-sonnet-4-5
+    fast: claude-haiku-4-5
+---
+# GitHub Copilot speaks the OpenAI chat API. Token: a GitHub token with Copilot access, e.g. COPILOT_TOKEN=$(gh auth token).
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: github-copilot
+spec:
+  type: openai-compatible
+  baseUrl: https://api.githubcopilot.com
+  # ADR-0189: the catalog drops a model the proxy cannot call; GPT models are reached through /responses (MM3).
+  catalog: github-copilot
+  secretRef: {name: copilot, key: token}
+  # Claude is served through /chat/completions, GPT-6.x only through /responses (the proxy translates, ADR-0189 §4);
+  # Gemini is not offered to the factory's identity.
+  # ADR-0181/0188: Copilot serves several model families, so one provider lists two per tier; a review step with
+  # differFrom (or a fan-out spread) then runs on a different family than the implementer. `family` is the unit of
+  # diversity; a plain string (as in the other providers) is one candidate of the provider's own family.
+  models:
+    reasoning:
+      - {model: claude-opus-5.5, family: anthropic}
+      - {model: gpt-6.2-sol, family: openai}
+    coding:
+      - {model: claude-opus-5.5, family: anthropic}
+      - {model: gpt-6.2-sol, family: openai}
+    fast:
+      - {model: claude-haiku-5.5, family: anthropic}
+      - {model: gpt-6-luna, family: openai,}
+      # ADR-0028: optional per-agent models (override the tier for that agent only), e.g.
+      # agentModels:
+      #   developer: gpt-5.1
+      #   reviewer: gemini-3.8-pro
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: google
+spec:
+  type: google
+  baseUrl: https://generativelanguage.googleapis.com/v1beta
+  secretRef: {name: google, key: api-key}
+  models:
+    reasoning: gemini-4-neon
+    coding: gemini-4-neon
+    fast: gemini-3.8-flash
+---
+# OpenRouter: one key for many vendors through an OpenAI-compatible endpoint. Model IDs are `vendor/model`
+# (https://openrouter.ai/models); any model the catalogue offers can be mapped to a tier or to a single agent (ADR-0028).
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openrouter
+spec:
+  type: openai-compatible
+  baseUrl: https://openrouter.ai/api/v1
+  secretRef: {name: openrouter, key: api-key}
+  default: true # ADR-0014: preferred over the others when several keys resolve
+  models:
+    reasoning: deepseek/deepseek-v4.1-flash
+    coding: anthropic/claude-sonnet-5.5
+    fast: google/gemini-3.8-flash
+  # ADR-0028: optional per-agent models, e.g.
+  # agentModels:
+  #   reviewer: openai/gpt-6.2-astra-pro

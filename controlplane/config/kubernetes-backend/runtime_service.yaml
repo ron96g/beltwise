@@ -1,0 +1,16 @@
+# The runtime listener (ADR-0187 §1): only the runtime-facing routes, TLS, never the UI listener. The component is used
+# by an overlay over config/default (after its namePrefix/namespace), so the name and namespace are the final ones.
+apiVersion: v1
+kind: Service
+metadata:
+  name: controlplane-factory-runtime
+  namespace: controlplane-system
+spec:
+  selector:
+    control-plane: controller-manager
+    app.kubernetes.io/name: controlplane
+  ports:
+    - name: runtime
+      port: 9443
+      targetPort: runtime
+      protocol: TCP

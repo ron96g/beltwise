@@ -1,0 +1,26 @@
+# The factory in a kind cluster with the kubernetes data-plane backend, in-cluster under its own ServiceAccount
+# (ADR-0187): config/default plus the kubernetes-backend component, the locally built images (make docker-build
+# IMG=factory-manager:dev; make runner-image), and room for the manager. Apply config/runs beside it. The runtime TLS
+# Secrets (factory-runtime-tls here, factory-runtime-ca in the run namespace) are the operator's (docs/security.md §6a);
+# the real-cluster suite creates self-signed ones.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../default
+  - console_service.yaml
+components:
+  - ../kubernetes-backend
+  - ../egress
+images:
+  - name: controller
+    newName: factory-manager
+    newTag: dev
+patches:
+  - path: manager_resources.yaml
+    target:
+      kind: Deployment
+      name: controller-manager
+  - path: console_sidecar.yaml
+    target:
+      kind: Deployment
+      name: controller-manager

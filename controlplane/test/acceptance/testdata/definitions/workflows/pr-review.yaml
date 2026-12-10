@@ -1,0 +1,113 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: pr-review
+  annotations:
+    description: >
+      Reviews a pull request read-only at its pinned head (the item's spec.revision): code research → plain-language
+      explanation (Mermaid diagrams, examples) → reviewer verdict (accepted / partially-accepted / rejected) →
+      review-verdict [human, may override] → the approved review is posted to the pull request (ADR-0094, ADR-0129).
+      Then it follows up (ADR-0172): the author's replies or new commits start a bounded round that answers each
+      factory thread once (addressed / follow-up / hand-over) and reviews only the new code, approved by a human.
+spec:
+  phases:
+    - name: construction
+      stages:
+        - name: analyze
+          steps:
+            - name: research-change
+              agentRef: {name: code-researcher}
+              skillRefs: [{name: codebase-research}, {name: knowledge-base}]
+              inputs: [signal, pr-context]
+              outputs: [research-notes]
+            - name: explain-change
+              agentRef: {name: code-researcher}
+              skillRefs: [{name: change-explanation}, {name: codebase-research}]
+              inputs: [signal, research-notes]
+              outputs: [pr-explanation]
+            # ADR-0170: four specialists review the change in parallel; the judge (review-change) merges them.
+            - name: specialist-review
+              inputs: [signal, pr-context, research-notes, pr-explanation]
+              # ADR-0188: no factory implementer here, so the specialists spread across the model families.
+              model: {spread: families}
+              fanOut:
+                maxParallel: 4
+                output: branch-findings # each branch publishes one (ADR-0170 §5)
+                branches:
+                  - {name: security, agentRef: {name: security-reviewer}, skillRefs: [{name: security-review}, {name: specialist-review}]}
+                  - {name: correctness, agentRef: {name: correctness-reviewer}, skillRefs: [{name: correctness-review}, {name: specialist-review}]}
+                  - {name: design, agentRef: {name: design-reviewer}, skillRefs: [{name: design-review}, {name: specialist-review}]}
+                  - {name: api-compat, agentRef: {name: api-compat-reviewer}, skillRefs: [{name: api-compat-review}, {name: specialist-review}]}
+            - name: review-change
+              agentRef: {name: review-judge}
+              skillRefs: [{name: review-judging}, {name: pull-request-review}]
+              outcomes: [accepted, partially-accepted, rejected]
+              inputs: [signal, pr-context, pr-explanation, fan-out-summary]
+              inputsFrom: [{type: branch-findings, from: specialist-review, all: true}]
+              outputs: [pr-review-report]
+
+        - name: review-verdict
+          steps: []
+          gate:
+            type: human-approval
+            approvers: [{role: tech-lead}]
+            criteria:
+              - The explanation (diagrams, example) lets you follow the change without prior context
+              - Findings are correct, cited and about this pull request's diff
+              - The verdict fits the findings (override it if not)
+              - Ready to post as written (the exact review is published)
+            routes:
+              approve: {next: publish-review}
+            onReject: {next: analyze} # the reason and inline notes reach the reviewer
+
+        - name: publish-review
+          steps: []
+          # A registered `prReview` publish effect (ADR-0094 §5, ADR-0129 §1): it posts one pull request review built
+          # from the approved `pr-review-report`, only after review-verdict's human gate approved.
+          publish:
+            effects:
+              - {type: prReview, artifactRef: pr-review-report, reviewStage: review-verdict,}
+
+    - name: follow-up
+      stages:
+        - name: await-replies
+          gate:
+            type: review-follow-up
+            # ADR-0164/0172: a round starts once the author has been quiet this long (a burst of replies is one round).
+            settleSeconds: 120
+            routes:
+              replies: {next: follow-up-review}
+              merged: {end: true}
+              closed: {close: true}
+              exhausted: {end: true} # the rounds are used up: the rest is a human's (ADR-0172 §1)
+
+        - name: follow-up-review
+          # The rounds are bounded by the review-follow-up watcher: this stage's loop.maxAttempts when declared, else 5.
+          steps:
+            - name: answer-threads
+              agentRef: {name: reviewer}
+              skillRefs: [{name: pull-request-follow-up}]
+              outcomes: [accepted, partially-accepted, rejected]
+              inputs: [signal, pr-context, review-delta, pr-review-report]
+              outputs: [pr-review-report]
+          gate:
+            type: human-approval
+            approvers: [{role: tech-lead}]
+            criteria:
+              - Each addressed reaction is earned by the reply or commit
+              - A follow-up is necessary, concrete and courteous; disagreement is handed over
+              - New findings are about the new commits only
+            routes:
+              approve: {next: publish-follow-up}
+            onReject: {next: follow-up-review}
+
+        - name: publish-follow-up
+          steps: []
+          # Reactions, follow-up replies and a review of the new findings, only after follow-up-review approved.
+          publish:
+            effects:
+              - {type: prReview, artifactRef: pr-review-report, reviewStage: follow-up-review}
+          gate:
+            type: automated
+            routes:
+              pass: {next: await-replies}

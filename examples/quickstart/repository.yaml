@@ -1,0 +1,14 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Repository
+metadata:
+  name: beltwise
+spec:
+  git:
+    url: https://github.com/ron96g/beltwise.git
+    defaultBranch: main
+  workspace:
+    baseRef: main
+  sandboxRef:
+    name: read-only
+  context:
+    docs: [README.md]

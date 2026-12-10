@@ -1,0 +1,1571 @@
+# BELTWISE — complete user guide
+
+This document contains only the public, task-oriented user guide. Use it to install and configure
+BELTWISE. Never invent credentials or personal manifests, and ask before applying resources or
+starting model usage. Source pages retain their original headings and examples.
+
+---
+
+<!-- source: docs/guide/README.md -->
+
+# BELTWISE documentation
+
+**The Factory Must Grow.** BELTWISE turns work from your issue tracker, change requests, or a manual request into
+agent-produced artifacts, code, checks, and reviewed publications. You choose the building blocks; agents do the work;
+people make the important decisions.
+
+## Choose your path
+
+| I want to… | Start here |
+|---|---|
+| Install BELTWISE locally | [Getting started](getting-started.md) |
+| Ask my agent to install and configure it for me | [Use BELTWISE with your agent](agent-guide.md) |
+| Understand the vocabulary | [Concepts](concepts.md) |
+| See how the operator, OpenCode, and sandboxes fit together | [How BELTWISE works](architecture.md) |
+| Connect repositories, models, and sources | [Building blocks](building-blocks.md) |
+| Define the outputs agents produce | [Artifacts](artifacts.md) |
+| Compose a workflow | [Workflows](workflows.md) and [Workflow reference](stage-blocks.md) |
+| Create and steer work | [Daily use](user-journey.md) |
+
+## The shortest path
+
+1. Run `./install.sh` on a Linux machine with Docker and the other prerequisites.
+2. Configure a model provider secret.
+3. Apply `examples/quickstart/workitem.yaml`.
+4. Open the console, read the resulting `project-brief`, and approve or reject the gate.
+5. Replace the generic repository, agent, and workflow with your own.
+
+## Documentation for agents
+
+Give your agent this link and a task:
+
+```text
+https://ron96g.github.io/beltwise/llms-full.txt
+```
+
+It contains the complete public user guide in one plain-text document. The smaller
+[`llms.txt`](https://ron96g.github.io/beltwise/llms.txt) is the discovery index. See
+[Use BELTWISE with your agent](agent-guide.md) for copyable prompts and safe operating instructions.
+
+The public guide intentionally covers **using and configuring BELTWISE**, not its internal design or development
+process. To contribute code, see [CONTRIBUTING.md](https://github.com/ron96g/beltwise/blob/main/CONTRIBUTING.md).
+
+---
+
+<!-- source: docs/guide/getting-started.md -->
+
+# Getting started
+
+This guide installs a small, generic **guided review** factory. Its agent reads a repository and your request, publishes
+a `project-brief`, and waits for your approval. Nothing is published to GitHub or GitLab by this example.
+
+## Prerequisites
+
+The quickstart currently targets **Linux** with:
+
+- Docker with a running daemon
+- kind and kubectl
+- Go, Node.js 22+, npm, and make
+- curl and OpenSSL
+- KVM and vhost devices (`/dev/kvm`, `/dev/vhost-vsock`, `/dev/vhost-net`) for the default gVisor isolation
+- enough disk and memory to build two container images and run a local Kubernetes cluster
+
+The installer builds BELTWISE from your checkout; versioned prebuilt images can simplify this further in a future
+release.
+
+## 1. Clone and install
+
+```bash
+git clone https://github.com/ron96g/beltwise.git
+cd beltwise
+./install.sh
+```
+
+The installer is idempotent: rerun it safely after changing configuration or adding a model key. It creates or reuses a
+kind cluster named `beltwise`, builds and deploys the factory, applies `examples/quickstart/`, and starts the console on
+**http://127.0.0.1:3000**. Every kubectl operation targets that cluster explicitly, and the installer preserves your
+original current context. Leave the console terminal open while using it.
+
+Useful variations:
+
+```bash
+./install.sh --check                 # check prerequisites; change nothing
+./install.sh --no-console            # install without starting the foreground console
+./install.sh --cluster my-factory    # use a different isolated cluster name
+make -C controlplane kind-console KIND_UP_CLUSTER=beltwise  # start the console later
+```
+
+## 2. Configure a model
+
+The generic example includes an OpenAI-compatible `ModelProvider`. To use it, set your key before running the installer:
+
+```bash
+export OPENAI_API_KEY='your-key'
+./install.sh
+```
+
+The installer creates or updates a Kubernetes Secret named `openai`; it never prints the key or writes it into the
+example resources. To create the Secret without rerunning the whole installation:
+
+```bash
+printf '%s' "$OPENAI_API_KEY" | kubectl --context kind-beltwise create secret generic openai \
+  --from-file=api-key=/dev/stdin \
+  --dry-run=client -o yaml | kubectl --context kind-beltwise apply -f -
+```
+
+To use another provider or model, edit `examples/quickstart/model-provider.yaml` before applying it. Agents request the
+`reasoning`, `coding`, or `fast` **tier**, not a vendor-specific model; the provider maps that tier to a real model.
+See [Building blocks](building-blocks.md#modelprovider).
+
+## 3. Create your first work item
+
+Only after configuring the provider:
+
+```bash
+kubectl --context kind-beltwise apply -f examples/quickstart/workitem.yaml
+```
+
+Or open the console and choose **New item**. The example asks for a concise explanation of BELTWISE and one small,
+grounded improvement. The work item uses the `guided-review` workflow and the public `beltwise` repository.
+
+The example WorkItem is deliberately **not** installed automatically: BELTWISE should never start model usage merely
+because you installed it.
+
+## 4. Review the result
+
+Open **http://127.0.0.1:3000** and select `understand-beltwise`. You can:
+
+- watch the `brief` stage and its agent run;
+- inspect the inputs and observed activity;
+- read the typed `project-brief` artifact;
+- approve it to finish the item, or reject it with feedback to produce a revised brief.
+
+An agent proposes; a human approves. The quickstart has no publication effect, so approving it cannot open a pull
+request, post a review, or modify your source repository.
+
+## 5. Make it yours
+
+Copy the generic resources into a configuration repository for your own installation, then:
+
+1. point `repository.yaml` at your repository;
+2. choose your models and sandbox profile;
+3. adapt the agent's prompt and skill;
+4. add artifact types, stages, and gates;
+5. apply your resources with `kubectl apply -k <your-overlay>`.
+
+Your configuration can remain private. BELTWISE resolves the applied resources from Kubernetes, not from files at
+runtime. Continue with [Building blocks](building-blocks.md), [Artifacts](artifacts.md), and
+[Workflows](workflows.md).
+
+## Stop or remove the quickstart
+
+Stop the console with **Ctrl+C**. To delete only the quickstart cluster:
+
+```bash
+./uninstall.sh
+```
+
+For a differently named cluster, use `./uninstall.sh --cluster my-factory`.
+
+## Troubleshooting
+
+- **Docker daemon is not reachable:** start Docker and rerun `./install.sh`.
+- **A prerequisite is missing:** the installer names every missing command. `./install.sh --check` performs no changes.
+- **The item waits for a model:** confirm the Secret name/key matches `spec.secretRef`, then check the provider's model
+  names and endpoint.
+- **The console is not running:** use the `kind-console` command above.
+- **Something went wrong during installation:** rerun the installer; the cluster creation, deployment, Secret, and
+  resource apply steps are safe to repeat.
+
+---
+
+<!-- source: docs/guide/agent-guide.md -->
+
+# Use BELTWISE with your agent
+
+BELTWISE's public guide is plain Markdown and is also bundled into one agent-readable document. Your agent does not need
+access to the BELTWISE source code to learn the user-facing configuration model.
+
+## Give your agent the manual
+
+Copy this prompt and replace the final task with your own:
+
+```text
+Read https://ron96g.github.io/beltwise/llms-full.txt and use it as the BELTWISE user manual.
+Follow its current resource shapes and linked examples rather than relying on prior knowledge.
+
+Task: install the local BELTWISE quickstart, configure my repository and model provider,
+and create a first work item. Explain each command before running it. Do not invent credentials,
+use private manifests, change my current Kubernetes context, or start model usage without asking me.
+```
+
+If your agent prefers to discover individual pages first, give it the index instead:
+
+```text
+https://ron96g.github.io/beltwise/llms.txt
+```
+
+The site serves the same two files at its root. In a source checkout they are also available as `llms.txt` and
+`llms-full.txt`.
+
+## Example tasks
+
+### Install locally
+
+```text
+Using the BELTWISE manual at https://ron96g.github.io/beltwise/llms-full.txt,
+check this machine's prerequisites and install the quickstart in a new kind cluster named beltwise-dev.
+Do not create the example WorkItem yet. Show me how to open the console and how to remove the cluster.
+```
+
+### Configure a repository and workflow
+
+```text
+Read the BELTWISE manual. In my separate configuration repository, create resources for my repository,
+one read-only research agent, one reusable skill, a schema-validated review-summary artifact,
+and a workflow with one research stage followed by a human-approval gate.
+Use placeholders for owner, repository, model, and secret names. Validate every local reference.
+Do not apply the resources until I review the diff.
+```
+
+### Connect an issue source
+
+```text
+Using the BELTWISE manual, add a polling GitHub issue Source that imports only issues labelled beltwise
+and defaults them to my existing guided-review Workflow and Repository. Reference a Kubernetes Secret;
+never write a token into YAML. Give me the exact Secret command separately and do not run it.
+```
+
+## Instructions worth keeping in your prompt
+
+- **Ask before applying.** Let a person review generated resources before `kubectl apply`.
+- **Keep secrets secret.** Use `secretRef: {name, key}` and a Kubernetes Secret. Never place a token in a resource,
+  prompt, log, or committed file.
+- **Use an isolated cluster.** Do not switch the current Kubernetes context or use a production cluster for a quickstart.
+- **Preserve personal configuration.** Do not overwrite existing agents, workflows, sources, or provider definitions.
+- **Start read-only.** Give new agents only the tools they need. Add write, shell, or publication capabilities explicitly.
+- **Control model usage.** Installing definitions is free; creating a WorkItem may invoke a paid model. Ask first.
+- **Check references.** Agents, skills, artifact types, workflows, repositories, sources, and policies reference one
+  another by name. Validate the complete set, not one file in isolation.
+
+## What the manual contains
+
+Installation, the high-level operator and execution model, resource configuration, artifact schemas, workflow
+composition, sources, work items, approvals, feedback, and cleanup. It deliberately omits low-level implementation and
+development-process documents; your agent should use the public resource examples and user workflows for configuration
+tasks rather than inferring internal details. Start with [How BELTWISE works](architecture.md) for the mental model.
+
+---
+
+<!-- source: docs/guide/concepts.md -->
+
+# Concepts
+
+BELTWISE separates **what you want done** from **how your factory is configured**.
+
+## Definitions and work items
+
+A **definition** is a reusable resource you configure: an Agent, Skill, Workflow, ArtifactType, Repository, Source,
+ModelProvider, SandboxProfile, or ApprovalPolicy. You apply definitions to Kubernetes and BELTWISE reads them there.
+Keep your own definitions in Git; they can stay private.
+
+A **WorkItem** is one request moving through a Workflow. Its title, description, context, source, workflow, repositories,
+and optional revision tell agents what to do and where to do it.
+
+A WorkItem moves through phases such as `Running`, `AwaitingApproval`, `Blocked`, and `Done`. The console shows the
+current stage, produced artifacts, checks, and anything that needs you.
+
+## The entry artifact: signal
+
+Every WorkItem gets a `signal` artifact from its intent. The first step normally declares `signal` as an input. Later
+steps receive other artifact types, so context moves through explicit, inspectable outputs rather than an ever-growing
+shared prompt.
+
+## Agents and skills
+
+An **Agent** is a role with a prompt, model tier, allowed skills, and a ceiling on tools. Use a narrow prompt and the
+smallest practical tool set.
+
+A **Skill** is a reusable procedure an Agent may load. Skills are discovered by name and description and loaded when
+needed. Put the stable procedure in a Skill and the role-specific responsibility in the Agent.
+
+## Artifacts
+
+An **ArtifactType** defines an output's format and optional content contract. A step declares which types it reads and
+which it must publish. An **Artifact** is one immutable result of a run; a revision creates a new version instead of
+rewriting history.
+
+Artifacts can hold plans, designs, research notes, review reports, validation plans, or any other output your workflow
+needs. See [Artifacts](artifacts.md).
+
+## Workflows, stages, and steps
+
+A **Workflow** contains ordered **phases**. A phase contains **stages**, and a stage contains ordered **steps**. Each
+ordinary step invokes one Agent. A stage may also contain a gate, a bounded loop, or publication effects.
+
+Use phases for the user's high-level journey, stages for meaningful checkpoints, and steps for distinct agent tasks.
+
+## Gates and clarifications
+
+A **gate** decides how work continues. It can route on a reported outcome, run checks, or wait for a human approval.
+A rejected human gate can return to the stage that produced the work; the rejection reason reaches the next attempt.
+
+A **clarification** records a question an agent cannot answer itself. Answering it resumes the work with the answer as
+input. Neither one is silently bypassed by an agent.
+
+## Repositories and sources
+
+A **Repository** identifies the code an item works on, its base revision, sandbox, setup commands, and optional checks.
+A **Source** identifies where work comes from and which workflow and repositories imported items inherit. `manual` is
+for items you create yourself; GitHub and GitLab connectors import issues and change requests.
+
+## Models and sandboxes
+
+Agents request a **model tier** such as `reasoning`, `coding`, or `fast`. A **ModelProvider** maps tiers to concrete
+models and references its credential by Secret name and key.
+
+A **SandboxProfile** declares the execution image, resource bounds, network mode, isolation class, caches, and tools for
+work that needs a sandbox. Start with network `none` and a read-only agent; expand only when the task requires it.
+
+## Next steps
+
+- See the operator, control/data-plane boundary, OpenCode, and safeguards in [How BELTWISE works](architecture.md).
+- Configure the resources in [Building blocks](building-blocks.md).
+- Learn output contracts in [Artifacts](artifacts.md).
+- Put them together in [Workflows](workflows.md).
+
+---
+
+<!-- source: docs/guide/architecture.md -->
+
+# How BELTWISE works
+
+BELTWISE has two clear responsibilities: a **control plane** that decides and records, and a **data plane** that executes
+and reports. A strict boundary keeps agents productive without giving them control over approvals, credentials, or
+publication.
+
+```mermaid
+flowchart LR
+  Input["Git-defined resources<br/>Human intent + approvals"] --> CP
+  CP["CONTROL PLANE<br/>Kubernetes operator<br/>Workflow · gates · evidence · outbox"]
+  DP["DATA PLANE<br/>OpenCode agent<br/>Workspace + enforced sandbox"]
+  CP -->|"Run job + scoped token"| DP
+  DP -->|"Model + MCP calls"| CP
+  DP -->|"Events + git export"| CP
+  CP -->|"Approved publication"| Output["GitHub / GitLab"]
+
+  classDef external fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-width:1.5px;
+  classDef control fill:#0f766e,stroke:#115e59,color:#ffffff,stroke-width:2px;
+  classDef data fill:#155e75,stroke:#164e63,color:#ecfeff,stroke-width:2px;
+  class Input,Output external;
+  class CP control;
+  class DP data;
+  linkStyle default stroke:#475569,stroke-width:1.5px;
+```
+
+## Kubernetes-native operator
+
+BELTWISE runs as a **Kubernetes-native operator**. Its definitions and runtime objects are custom resources with the
+familiar `apiVersion`, `kind`, `metadata`, `spec`, and `status` shape.
+
+You declare the desired state in `spec`: which workflow to use, which repositories an item may touch, which model tiers
+agents request, and where a human gate belongs. Controllers reconcile that desired state into workspaces, agent runs,
+checks, artifacts, approvals, and outbound messages. Only controllers write `status`.
+
+This gives users familiar operational tools:
+
+- inspect resources with `kubectl get` and `kubectl describe`;
+- keep configuration in a Git repository and apply it with Kustomize or a GitOps controller;
+- use Kubernetes namespaces for resource scope and Secret references;
+- recover from a controller restart without losing durable work, approvals, or transcripts.
+
+The control plane does not execute repository code itself. It schedules and evaluates work through explicit contracts.
+
+## Everything as code
+
+**Everything as code** means the factory is configured and steered through declarative resources rather than mutable
+console-only state:
+
+- **Definitions as code:** Agents, Skills, ArtifactTypes, Workflows, Repositories, Sources, ModelProviders,
+  SandboxProfiles, and ApprovalPolicies are authored in Git and applied as resources.
+- **Work as code:** a WorkItem declares intent, workflow, repositories, and revision. Its inputs and outputs are typed
+  artifacts rather than hidden prompt state.
+- **Changes as code:** implementation runs work in a git checkout and export a candidate commit. Reviews, checks, and
+  publication refer to that candidate.
+- **Decisions as records:** approvals, clarifications, feedback, checks, and publications remain inspectable resources.
+
+Your own definitions can stay in a private configuration repository. BELTWISE resolves the applied resources from the
+Kubernetes API; it does not read that repository or definition files from disk at runtime.
+
+## Control plane: decide and record
+
+The control plane is the authority. It:
+
+- compiles and advances Workflows;
+- creates durable WorkItems, AgentRuns, CheckRuns, Artifacts, Approvals, and Clarifications;
+- evaluates gates and check evidence;
+- issues run-scoped credentials and proxies model requests;
+- records the factory's own **observed** model and tool activity;
+- publishes approved effects through an idempotent outbox.
+
+An agent cannot mark its own output approved, decide a gate, or publish directly. The console's human-facing actions are
+also separate from the runtime-facing surface available to a run.
+
+## Data plane: execute and report
+
+The data plane prepares a per-item workspace and runs each agent invocation in an enforced sandbox. It has no workflow
+or publication authority. Its events and exports are treated as **reported**, untrusted input that the control plane
+checks against its own records.
+
+The two planes meet through four small contracts:
+
+1. a **run job API** describing the agent, inputs, outputs, workspace, and limits;
+2. a **model proxy** that keeps provider credentials in the control plane;
+3. a scoped **MCP tool surface** for authorized factory operations such as artifact publication;
+4. an **export contract** that returns the run's git diff for control-plane ingestion.
+
+This separation lets the data plane change execution backends without changing the meaning of a Workflow or its gates.
+
+## OpenCode as the agent harness
+
+BELTWISE uses **OpenCode** to host agent sessions rather than maintaining a bespoke prompt-and-tool loop.
+
+For each run, BELTWISE delivers the selected Agent and Skills as native OpenCode configuration. OpenCode then provides:
+
+- the agent session and model/tool loop;
+- native file and search tools plus explicitly permitted write or shell tools;
+- progressive skill disclosure, so instructions load when needed instead of filling every prompt;
+- isolated subagent sessions for focused exploration whose report returns to the parent;
+- its Code Mode capabilities where available.
+
+Model calls still go through BELTWISE's proxy and factory tools through the scoped MCP surface. OpenCode runs the agent;
+it does not receive control-plane authority.
+
+## Data-plane security measures
+
+Security comes from several independent boundaries:
+
+| Measure | What it prevents |
+|---|---|
+| **Enforced sandboxes** | Repository code and shell commands run only inside an enforced sandbox, never unsandboxed on the operator's host. |
+| **gVisor by default on Kubernetes** | Workloads use a user-space kernel; an unavailable requested isolation class is refused, not silently downgraded. |
+| **Restricted runner pods (Kubernetes backend)** | Runs have no ServiceAccount token and use narrowly scoped runtime access. |
+| **NetworkPolicy and a startup canary (Kubernetes backend)** | Egress is limited to the runtime listener; the canary proves external network and DNS access fail before agent code starts. |
+| **Process and network isolation (`bwrap` backend)** | Local runs use bubblewrap's process/filesystem isolation; a profile's network `none` mode uses an unshared network namespace. |
+| **Run-scoped tokens** | A run receives short-lived, audience-limited access instead of a provider key or long-lived secret. |
+| **Secret references only** | Resources carry `{name, key}` selectors; values stay in Kubernetes Secrets and out of prompts, logs, and exports. |
+| **Scoped MCP tools** | Agents can perform only declared factory operations, never gate decisions or arbitrary control-plane calls. |
+| **Profile-controlled filesystem and resources** | Images, read-only roots, temporary directories, CPU, memory, process counts, and time budgets constrain execution. |
+| **Observed versus reported records** | A runtime cannot erase or rewrite what the proxy and tool surface independently observed. |
+| **Untrusted export ingestion** | Returned git data is inspected as untrusted input; workload hooks and configuration never become factory instructions. |
+| **Human-approved outbox effects** | External publication follows the approved Workflow path and is retried idempotently. |
+
+Use a read-only Agent on a SandboxProfile with network `none` as your starting point. Add write tools, shell access,
+network access, and publication only when the task justifies them.
+
+## What this means when you configure BELTWISE
+
+You define **what the control plane should reconcile** in Kubernetes resources. The data plane then uses OpenCode to do
+the concrete work inside those limits. Artifacts and exports return as evidence; gates and humans decide what happens
+next.
+
+Continue with [Building blocks](building-blocks.md) to configure the resources, or
+[Create a workflow](workflows.md) to define the journey they follow.
+
+---
+
+<!-- source: docs/guide/building-blocks.md -->
+
+# Building blocks
+
+Configure BELTWISE with namespaced Kubernetes resources. References such as `agentRef`, `skillRefs`, `workflowRef`, and
+`repositoryRefs` point to resources in the same namespace. Keep your own set in Git and apply it with kubectl or your
+GitOps tool.
+
+The complete generic set is in
+[`examples/quickstart/`](https://github.com/ron96g/beltwise/tree/main/examples/quickstart). Replace its names and
+placeholders rather than treating it as a production configuration.
+
+## Repository
+
+A Repository tells BELTWISE which code an item uses, which revision and sandbox to start from, and which checks exist.
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Repository
+metadata:
+  name: storefront
+spec:
+  git:
+    url: https://github.com/your-org/storefront.git
+    defaultBranch: main
+    secretRef: {name: github, key: token}  # omit for a public read-only clone
+  workspace:
+    baseRef: main
+    setup:
+      - npm ci
+  sandboxRef: {name: node-build}
+  context:
+    docs: [README.md, docs/guide.md]
+  checks:
+    unit-tests:
+      command: npm test
+      description: Unit tests pass
+  verification:
+    requiredChecks: [unit-tests]
+```
+
+Use a narrowly scoped token. `secretRef` is needed for private cloning or publication, not for every public read-only
+repository. Add setup commands only when the agent or checks need their dependencies installed.
+
+## Source
+
+A Source imports work and supplies defaults to the resulting WorkItems. This example imports labelled GitHub issues:
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Source
+metadata:
+  name: product-requests
+spec:
+  type: github
+  connection:
+    repo: your-org/storefront
+    secretRef: {name: github, key: token}
+  sync:
+    mode: poll
+    pollInterval: 10m
+    filter:
+      labels: [beltwise]
+    bidirectional: true
+  defaults:
+    workflowRef: {name: guided-review}
+    repositoryRefs: [{name: storefront}]
+```
+
+Create its Secret separately:
+
+```bash
+printf '%s' "$GITHUB_TOKEN" | kubectl create secret generic github --from-file=token=/dev/stdin \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Supported forge source types are:
+
+| Type | Imports |
+|---|---|
+| `github` | GitHub issues |
+| `github-pr` | GitHub pull requests, pinned at their head revision |
+| `gitlab` | GitLab issues, including self-managed GitLab with `connection.url` |
+| `gitlab-mr` | GitLab merge requests, including self-managed GitLab |
+| `manual` | WorkItems you create directly; no synchronization |
+
+`bidirectional: true` permits source comments for clarifications and answers. Other writes are separate capabilities:
+`writeBack.issues`, `writeBack.pullRequestReviews`, and `writeBack.replyVisibilities`/`transitions` where relevant.
+Start read-only and enable only the writes your workflow needs. See [Connect a source](how-to/sync-from-a-source.md).
+
+## Agent
+
+An Agent owns a role, system prompt, model tier, skills, and maximum tools.
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Agent
+metadata:
+  name: repository-guide
+spec:
+  role: Repository guide
+  model: {tier: reasoning}
+  skillRefs: [{name: repository-briefing}]
+  tools: [publish_artifact, read, grep, glob]
+  maxSteps: 20
+  humanCounterpart: {role: tech-lead}
+  prompt: |-
+    You help a newcomer understand a repository.
+    Read the declared inputs, inspect only relevant files, and ground every finding in a file citation.
+    Publish the declared project-brief. Never edit files or invent missing information.
+```
+
+Common tools include `read`, `grep`, `glob`, `edit`, `write`, `shell`, and `publish_artifact`. Give a read-only agent no
+write or shell tools. `maxSteps` bounds model/tool iterations. `mode` can be `primary`, `subagent`, or `all`; use a
+subagent for an isolated exploration whose report returns to its parent.
+
+## Skill
+
+A Skill is a reusable procedure shared by agents or steps.
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Skill
+metadata:
+  name: repository-briefing
+spec:
+  description: Research a repository and write a concise, cited project brief.
+  instructions: |-
+    1. Read the signal and identify the requested outcome.
+    2. Inspect the repository's documentation and only the relevant source files.
+    3. Publish project-brief with Summary, Findings, and Recommendations sections.
+    4. Cite evidence and distinguish observations from suggestions.
+```
+
+Write a clear description: an agent sees that description when deciding whether to load the full instructions. A step's
+`skillRefs` override the Agent's default skills for that step.
+
+## ModelProvider
+
+A ModelProvider maps model tiers to real models and references, rather than contains, a credential.
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+spec:
+  type: openai-compatible
+  baseUrl: https://api.openai.com/v1
+  secretRef: {name: openai, key: api-key}
+  default: true
+  models:
+    reasoning: your-reasoning-model
+    coding: your-coding-model
+    fast: your-fast-model
+```
+
+Replace all three model values with models your endpoint actually serves. For independent reviews, a tier can contain
+candidates tagged with model families:
+
+```yaml
+models:
+  reasoning:
+    - {model: model-from-family-a, family: family-a}
+    - {model: model-from-family-b, family: family-b}
+```
+
+A review step can then set `model.differFrom` to the implementation stage. If only one family is usable, BELTWISE keeps
+the fallback visible rather than pretending diversity exists.
+
+## SandboxProfile
+
+A SandboxProfile declares execution limits and capabilities for agents and checks that need them.
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: SandboxProfile
+metadata:
+  name: node-build
+spec:
+  image: docker.io/library/node:22-bookworm
+  resources: {cpu: "2", memory: 4Gi, pids: 512, timeout: 30m}
+  network:
+    mode: none
+  filesystem:
+    workspace: /workspace
+    rootReadOnly: true
+    tmpfs: [/tmp]
+  isolation: {class: gvisor}
+  caches:
+    - {name: npm, env: NPM_CONFIG_CACHE}
+```
+
+Use network `none` by default. `allowlist` can name required hosts, but cluster network enforcement differs by backend;
+verify it in your environment. `gvisor` is the default Kubernetes isolation. `runc` requires an explicit
+`acceptWeakerIsolation: true`; an unavailable requested class is refused rather than silently downgraded.
+
+## ApprovalPolicy
+
+An ApprovalPolicy can approve only gates that explicitly reference it. Begin in `dry-run`:
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ApprovalPolicy
+metadata:
+  name: documentation-only
+spec:
+  mode: dry-run
+  selector:
+    gateTypes: [human-approval]
+    workflows: [guided-review]
+    stages: [brief]
+    repositories: [storefront]
+  rules:
+    - signal: changed-paths
+      allow: ["docs/**", "*.md"]
+      deny: ["docs/private/**"]
+    - signal: diff-size
+      maxFiles: 5
+      maxLinesChanged: 200
+```
+
+Then reference it from the gate with `policyRefs: [documentation-only]`. All rules must pass; unknown or erroneous
+signals fail closed. A policy never rejects, answers clarifications, merges a change request, or bypasses a gate that
+does not reference it. Switch to `enforce` only after reviewing dry-run outcomes.
+
+## Apply a complete set
+
+Use Kustomize to keep the set together:
+
+```yaml
+# kustomization.yaml
+resources:
+  - artifact-types.yaml
+  - agents.yaml
+  - skills.yaml
+  - sandbox-profiles.yaml
+  - model-providers.yaml
+  - repositories.yaml
+  - workflows.yaml
+  - sources.yaml
+```
+
+```bash
+kubectl apply --dry-run=server -k .
+kubectl apply -k .
+```
+
+Next: define [Artifacts](artifacts.md), compose a [Workflow](workflows.md), and
+[create a WorkItem](how-to/create-a-work-item.md).
+
+---
+
+<!-- source: docs/guide/artifacts.md -->
+
+# Artifacts
+
+Artifacts are how a workflow carries useful context between agents and shows results to people. Define an `ArtifactType`
+for each meaningful output, then reference its name in a step's `inputs` and `outputs`.
+
+The quickstart's `project-brief` is a Markdown artifact with required sections. This page shows how to define your own.
+
+## Markdown artifact
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: project-brief
+spec:
+  format: markdown
+  description: A concise, cited summary for a human reviewer.
+  markdown:
+    requiredSections: [Summary, Findings, Recommendations]
+    diagrams:
+      - purpose: The flow affected by the proposed change
+        types: [flowchart, sequenceDiagram]
+  export:
+    design: true
+```
+
+`requiredSections` matches headings case-insensitively. A diagram requirement is satisfied by a Mermaid block of one of
+the listed types; invalid Mermaid is returned to the agent for repair instead of being recorded. Both contracts are
+optional. `export.design: true` includes the live artifact when a user exports an item's design.
+
+Tell the agent what good content means in its Skill, not only in the ArtifactType. The type checks structure; the Skill
+explains purpose, evidence, and quality.
+
+## JSON artifact with a schema
+
+Use draft 2020-12 JSON Schema and a schema version you own:
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: review-summary
+spec:
+  format: json
+  description: A structured review verdict and its actionable findings.
+  schema:
+    version: "1"
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      additionalProperties: false
+      required: [verdict, findings]
+      properties:
+        verdict:
+          type: string
+          enum: [approve, changes-requested]
+        findings:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path:
+                type: string
+                minLength: 1
+              message:
+                type: string
+                minLength: 1
+              suggestion:
+                type: string
+```
+
+The agent receives the declared output contract and publishes through `publish_artifact`. A non-conforming result is
+returned with a structured repair error; it is not recorded as a successful output.
+
+`format` also supports `yaml` and `git-ref`. Use JSON when another step or a renderer benefits from a strict structure;
+use Markdown when the main consumer is a person.
+
+## Connect artifacts in a workflow
+
+```yaml
+steps:
+  - name: research
+    agentRef: {name: repository-guide}
+    skillRefs: [{name: repository-briefing}]
+    inputs: [signal]
+    outputs: [project-brief]
+  - name: review
+    agentRef: {name: reviewer}
+    inputs: [signal, project-brief]
+    outputs: [review-summary]
+```
+
+Inputs arrive as readable files with a short index; the agent reads what it needs on demand. Declare only the inputs the
+step actually uses. A declared input that does not exist is visible as missing rather than silently invented.
+
+Every item starts with a `signal` artifact. Include a `signal` ArtifactType in your configuration, as the quickstart
+does, and normally make it the first step's input.
+
+## Design useful types
+
+1. Name the user-visible outcome (`implementation-plan`, `research-notes`, `review-summary`), not the agent.
+2. Keep one main purpose per type.
+3. Start with a small contract and add constraints when agents repeatedly drift.
+4. Give every finding or claim room for evidence and uncertainty.
+5. Bound arrays and strings where practical.
+6. Include Markdown types with `export.design` when they belong in a shareable design document.
+
+Continue with [Workflows](workflows.md) or copy the complete files in
+[`examples/quickstart/`](https://github.com/ron96g/beltwise/tree/main/examples/quickstart).
+
+---
+
+<!-- source: docs/guide/workflows.md -->
+
+# Create a workflow
+
+A Workflow is the user-facing journey of a WorkItem: phases contain stages, and stages contain ordered agent steps and
+optional gates, loops, and publication effects.
+
+The public quickstart installs `guided-review`, a deliberately small starting point:
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: guided-review
+spec:
+  phases:
+    - name: discovery
+      stages:
+        - name: brief
+          steps:
+            - name: research-and-write
+              agentRef: {name: repository-guide}
+              skillRefs: [{name: repository-briefing}]
+              inputs: [signal]
+              outputs: [project-brief]
+          gate:
+            type: human-approval
+            approvers: [{role: tech-lead}]
+            criteria:
+              - The summary addresses the work item's intent.
+              - Findings are grounded in cited repository files.
+              - Recommendations name important unknowns.
+            onReject: {next: brief}
+```
+
+The agent reads `signal`, publishes `project-brief`, and the gate waits for a person. Rejecting returns to `brief` with
+the reason as feedback; approving completes the item.
+
+## Design the journey first
+
+1. **Name the outcome.** A reviewed brief, changed code, a posted review, or an approved reply.
+2. **Choose the fewest stages.** Add a stage when it produces a meaningful artifact or decision, not for every prompt.
+3. **Declare inputs and outputs.** Make context flow explicit through ArtifactTypes.
+4. **Assign narrow agents and reusable skills.** A step chooses an Agent and may override its skills or model tier.
+5. **Place human gates at irreversible or judgment-heavy points.** Do not ask for approval after every mechanical step.
+6. **Bound every retry.** Use a loop with `maxAttempts`; a workflow must not retry forever.
+7. **Publish deliberately.** Publication effects run only after the stage's work and gate succeed.
+
+## Add a decision gate
+
+A decision gate routes using one of the last step's declared `outcomes`:
+
+```yaml
+- name: triage
+  steps:
+    - name: classify-request
+      agentRef: {name: triager}
+      inputs: [signal]
+      outputs: [triage-report]
+      outcomes: [ready, needs-info, reject]
+  gate:
+    type: decision
+    routes:
+      ready: {next: research}
+      needs-info: {next: clarify}
+      reject: {close: true}
+```
+
+Use `{next: stage-name}` to continue, `{end: true}` to finish Done, and `{close: true}` to finish Closed. An agent that
+needs information should use the factory's clarification mechanism rather than inventing an answer.
+
+## Add a bounded retry loop
+
+```yaml
+- name: review
+  steps:
+    - name: review-change
+      agentRef: {name: reviewer}
+      inputs: [project-brief]
+      outputs: [review-summary]
+      outcomes: [approve, changes-requested]
+  loop:
+    when: {outcome: changes-requested}
+    goto: brief
+    maxAttempts: 2
+```
+
+When the outcome matches, the item returns to `brief` at most twice. Exhaustion becomes a visible blocked state for a
+human rather than an endless loop.
+
+## Add checks
+
+First declare named commands on a Repository:
+
+```yaml
+spec:
+  checks:
+    unit-tests:
+      command: npm test
+      description: The repository's unit tests pass
+  verification:
+    requiredChecks: [unit-tests]
+```
+
+Then use the workflow's check or verification gate appropriate to your delivery flow. Checks run against the candidate
+and produce evidence; an agent's claim that tests passed is not a substitute.
+
+## Publish an approved result
+
+A stage's `publish.effects` list controls external effects:
+
+```yaml
+- name: ship
+  gate:
+    type: human-approval
+    approvers: [{role: ops-lead}]
+  publish:
+    effects:
+      - type: pullRequest
+        draft: true
+```
+
+Other registered effects are `issue`, `prReview`, and `reply`. The repository and source must permit the corresponding
+operation and credentials. Start without publication effects, prove the artifacts and gates, then add one.
+
+## Apply and test your workflow
+
+Put related resources in your own Kustomize overlay, then:
+
+```bash
+kubectl apply --dry-run=server -k overlays/dev
+kubectl apply -k overlays/dev
+kubectl get workflow guided-review -o yaml
+```
+
+Create a non-publishing WorkItem first. Inspect the produced artifact, reject the gate once to verify feedback, then
+approve it. Add source synchronization or publication only after this path behaves as intended.
+
+See the [Workflow reference](stage-blocks.md) for step fields, fan-out, checks, and publication options.
+
+---
+
+<!-- source: docs/guide/stage-blocks.md -->
+
+# Workflow reference
+
+Use this page after [Create a workflow](workflows.md). It describes the resources you author, not BELTWISE's internals.
+
+## Structure
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: example
+spec:
+  phases:
+    - name: inception
+      stages:
+        - name: research
+          steps: []
+    - name: construction
+      stages:
+        - name: implement
+          steps: []
+```
+
+Phase and stage names are shown in the console. Stage names must be unique within the workflow. An empty `steps` list is
+valid for a gate- or publication-only stage.
+
+## Ordinary steps
+
+| Field | Purpose |
+|---|---|
+| `name` | Unique step name within the stage. |
+| `agentRef` | Agent to invoke: `{name: agent-name}`. |
+| `skillRefs` | Optional Skills for this step; overrides the Agent's defaults. |
+| `inputs` | ArtifactType names this step reads, such as `[signal, project-brief]`. |
+| `outputs` | ArtifactType names this step must publish. |
+| `outcomes` | Allowed structured outcomes used by a decision gate or outcome loop. |
+| `model` | Optional `{tier: reasoning}` override and model-family diversity constraint. |
+| `maxSteps` | Optional model/tool iteration budget for this step. |
+
+```yaml
+- name: review
+  agentRef: {name: reviewer}
+  skillRefs: [{name: code-review}]
+  inputs: [signal, project-brief]
+  outputs: [review-summary]
+  outcomes: [approve, changes-requested]
+  model:
+    tier: reasoning
+    differFrom: [implement]
+  maxSteps: 25
+```
+
+An ordinary step declares `agentRef`. Tool permissions come from the Agent definition; keep them least-privilege.
+
+## Fan-out steps
+
+A fan-out step runs specialists in parallel on the same inputs. Each branch publishes the declared output type. A later
+ordinary step can read every branch output as the judge:
+
+```yaml
+- name: specialist-review
+  fanOut:
+    output: branch-findings
+    maxParallel: 4
+    branches:
+      - name: correctness
+        agentRef: {name: correctness-reviewer}
+        focus: Correctness, edge cases, and error handling
+      - name: security
+        agentRef: {name: security-reviewer}
+        focus: Security, secrets, and unsafe input
+  inputs: [project-brief]
+  model:
+    spread: families
+- name: judge
+  agentRef: {name: review-judge}
+  inputsFrom:
+    - {type: branch-findings, from: specialist-review, all: true}
+  outputs: [review-summary]
+```
+
+A failed specialist does not erase the other branches' findings. If no branch succeeds, the item becomes blocked rather
+than producing an empty successful review.
+
+## Gates
+
+Common gate forms:
+
+| Type | Use |
+|---|---|
+| `human-approval` | A person reviews criteria and covered artifacts, then approves or rejects. |
+| `decision` | Route on the last step's declared outcome. |
+| `check` | Run one named Repository check and route on its evidence. |
+| `verification-plan-review` | Review a plan and its verification approach. |
+| `verified-checks` | Evaluate required check evidence for the current candidate. |
+| `unit-progress` | Advance only when the declared Units have readiness evidence. |
+| `verification-candidate-review` | Review the verified candidate before it advances. |
+| `ticket-publication` | Review the exact ticket response and its visibility. |
+| `retrospective-review` | Review an improvement proposal. |
+
+Human approval example:
+
+```yaml
+gate:
+  type: human-approval
+  approvers: [{role: tech-lead}]
+  criteria:
+    - The output addresses the request.
+    - Important claims have evidence.
+  policyRefs: []  # optional ApprovalPolicies; empty means human-only
+  onReject: {next: research}
+```
+
+Decision routes support `{next: stage}`, `{end: true}`, and `{close: true}`.
+
+## Loops
+
+```yaml
+loop:
+  when: {outcome: changes-requested}
+  goto: implement
+  maxAttempts: 2
+```
+
+Omit `goto` to redo the current stage. A Unit-implementing stage can also loop on `{check: failed}` to retry only the
+failed Unit with its check failures as feedback. Every loop needs `maxAttempts`; exhaustion blocks the item for a human.
+
+## Checks on Repositories
+
+A `check` gate names a command declared on the item's Repository:
+
+```yaml
+# Repository spec
+checks:
+  build:
+    command: npm run build
+    timeoutMs: 600000
+    scoped: true
+    scopedCommand: npm run build -- --scope="$FACTORY_MODULES"
+```
+
+```yaml
+# Workflow stage
+gate:
+  type: check
+  check: build
+```
+
+A scoped check receives the resolved module scope in its environment. Shared, unknown, or unsafe-to-narrow changes use
+full scope. Evidence records the effective scope and result.
+
+## Publication effects
+
+```yaml
+publish:
+  effects:
+    - type: pullRequest
+      draft: true
+      base: main
+```
+
+| Effect | Required input or target |
+|---|---|
+| `pullRequest` | The item's exported candidate; optional `draft` and `base`. |
+| `issue` | `artifactRef` naming the approved draft; Source must permit issue creation. |
+| `prReview` | `artifactRef` naming the approved review; Source must permit the review event. |
+| `reply` | `artifactRef` naming the approved response; Source must permit the requested visibility. |
+
+Use `targetRef: {name: source-name}` to select another Source and `reviewStage` to name the earlier approval that
+authorizes the effect. Publication is retried idempotently through the outbox; it is not a tool an agent can invoke
+directly.
+
+## Conditional stages
+
+A stage can require inputs before it runs:
+
+```yaml
+requires:
+  inputs: [approved-action-plan]
+  otherwise: {end: true}
+```
+
+When no usable input exists, BELTWISE follows the required `otherwise` route instead of asking an agent to work from an
+invented input.
+
+## Unit execution
+
+For plan-driven implementation, `spec.unitExecution` names the stage that implements Units one at a time:
+
+```yaml
+spec:
+  unitExecution:
+    stage: implement
+    manifest: units-of-work
+    result: unit-result
+```
+
+The manifest declares Unit dependencies, criteria, and readiness obligations. Later Units start only when their
+dependencies are ready, and the stage finishes only when every Unit is ready.
+
+## Before applying
+
+- Every Agent, Skill, ArtifactType, Repository, Source, and ApprovalPolicy reference resolves in the same namespace.
+- Every step output has an ArtifactType and a clear producer.
+- Decision gate routes match declared outcomes.
+- Human gate criteria explain what a reviewer must check.
+- Loops have bounds and publication effects have an explicit approval path.
+- A non-publishing test item succeeds before external writes are enabled.
+
+---
+
+<!-- source: docs/guide/user-journey.md -->
+
+# Daily use
+
+The console is organized around the work that needs your attention. The board groups items by queued, running, needs
+you, blocked or failed, and done; the items list provides search and filtering.
+
+## Create work
+
+Choose **New item**, then provide:
+
+- a concrete title and desired outcome;
+- background and constraints agents should not have to guess;
+- the Workflow that should process it;
+- the Repositories it may read or change.
+
+You can also apply a WorkItem resource:
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: WorkItem
+metadata:
+  name: improve-getting-started
+spec:
+  title: Improve the getting-started guide
+  description: Find one preventable onboarding failure and propose a small documentation change.
+  context: Stay within the public user guide. Do not publish a change.
+  sourceRef: {name: manual}
+  workflowRef: {name: guided-review}
+  repositoryRefs: [{name: beltwise}]
+```
+
+The Workflow and Repository choices are fixed for the item's lifetime. Create a follow-up if you need a different flow.
+
+## Watch and inspect
+
+An item's page shows its phases and stages, current activity, typed artifacts, checks, and failures. Open a stage or run
+to inspect what it read and produced. Live activity and transcripts help distinguish useful work from a stalled item.
+
+Use **Export** to download the item's design as a single Markdown document when its workflow produces exportable design
+artifacts.
+
+## Respond when an item needs you
+
+- **Clarification:** answer the agent's question and resume the item.
+- **Approval:** review the artifact and criteria, then approve or reject. A rejection reason is delivered to the next
+  attempt, so say what must change.
+- **Blocked or failed:** read the named reason and the failed child run or check before restarting.
+
+See [Gates and clarifications](gates.md).
+
+## Give precise feedback
+
+Select a passage in a rendered artifact to leave anchored feedback or ask the producing agent a read-only question.
+Submit related notes together. The next attempt receives the selected quote and your comment, which is more useful than
+“make it better.”
+
+Rivet, the console assistant, can help find resources, explain an item, and prepare actions. A person confirms any
+console action; an assistant does not independently approve a gate or publish work.
+
+## Restart or review a newer revision
+
+Use **Restart** to redo an item from a chosen stage or step while preserving earlier output as history. For an imported
+change request, **Refresh from source** checks its current state; **Re-review at latest** deliberately moves the review
+to the new head and restarts the flow.
+
+## Import from a source
+
+The **Sync** menu lists syncable Sources and reports how many items were created or updated. Polling Sources also sync
+on their configured interval. A repeated sync is idempotent, and a change request remains pinned to its imported
+revision until you choose to re-review it.
+
+See [Connect a source](how-to/sync-from-a-source.md).
+
+---
+
+<!-- source: docs/guide/gates.md -->
+
+# Gates and clarifications
+
+BELTWISE pauses for two different human needs:
+
+| Need | What it means | What you do |
+|---|---|---|
+| **Clarification** | An agent lacks information and should not guess. | Answer the question and resume. |
+| **Approval gate** | The workflow requires a human decision. | Review the covered artifacts and criteria; approve or reject with a reason. |
+
+Both persist as resources, so the item survives a factory restart while it waits.
+
+## Review an approval
+
+The **Action required** area shows the gate's criteria, approver roles, covered artifacts, and where approval or
+rejection sends the item. Read the actual artifact, not only its summary. Use inline feedback for specific passages.
+
+- **Approve** when the output satisfies the criteria and you accept the stated next action.
+- **Reject** when the producing stage should revise it. Write an actionable reason; the next run receives it.
+- **Check publication language carefully.** If the next action opens a pull request, posts a review, or creates an issue,
+  approval authorizes that effect.
+
+An optional ApprovalPolicy may approve a narrow low-impact gate from deterministic evidence. Start policies in
+`dry-run`, inspect their decisions, and switch to `enforce` only when their selector and rules match your intent.
+
+## Answer a clarification
+
+Answer every required question with the context you would give a teammate. If the Source is bidirectional, a question
+may also appear on the original issue; a human answer there can resume the item on a later sync. A factory-authored
+comment is marked so it is not mistaken for a human answer.
+
+## Automatic routing
+
+Not every gate needs a person:
+
+- `decision` routes on a step's declared outcome.
+- `check` and verification-oriented gates use CheckRun evidence.
+- `unit-progress` advances Units only when their declared readiness evidence is complete.
+- watch-oriented gates react to review feedback or source state.
+
+A failed or exhausted automatic path becomes visible; it must not loop forever or silently declare success.
+
+## Good gate criteria
+
+Write criteria a reviewer can answer from evidence:
+
+```yaml
+criteria:
+  - Every finding cites a changed file and explains its user impact.
+  - The recommended change stays within the requested scope.
+  - Unknowns and unverified claims are named explicitly.
+```
+
+Avoid criteria such as “the output is good” or “the agent did its job.” The gate is a user decision point, not a ceremonial
+button.
+
+---
+
+<!-- source: docs/guide/how-to/create-a-work-item.md -->
+
+# Create a work item
+
+## From the console
+
+1. Open **New item**.
+2. Write a title and the outcome you want. Include constraints, relevant links, and a useful definition of done.
+3. Choose the Workflow and one or more Repositories.
+4. Add optional context agents should know, then create the item.
+
+Creating a WorkItem can invoke a model. Make sure its ModelProvider and Repository are configured first.
+
+## From YAML
+
+```yaml
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: WorkItem
+metadata:
+  name: improve-getting-started
+spec:
+  title: Improve the getting-started guide
+  description: Find one preventable onboarding failure and recommend a small fix.
+  context: Stay within the public guide. Do not publish anything.
+  sourceRef: {name: manual}
+  workflowRef: {name: guided-review}
+  repositoryRefs: [{name: beltwise}]
+```
+
+```bash
+kubectl apply -f workitem.yaml
+kubectl get workitem improve-getting-started -w
+```
+
+## Write a useful request
+
+Include the user problem, desired outcome, important constraints, and what evidence would satisfy you. Do not put tokens
+or other secrets in the description or context. The item's Workflow and Repository choices are fixed after creation;
+use a follow-up item for a different configuration.
+
+Next: [Daily use](../user-journey.md) and [Review a gate](review-and-approve-a-gate.md).
+
+---
+
+<!-- source: docs/guide/how-to/sync-from-a-source.md -->
+
+# Connect and sync a source
+
+## 1. Create the Source
+
+Follow the [Source example](../building-blocks.md#source). Choose the connector, repository, label filter, polling
+interval, and the Workflow and Repository defaults imported items inherit.
+
+Use a Kubernetes Secret for the token and keep the initial Source read-only:
+
+```yaml
+spec:
+  type: github
+  connection:
+    repo: your-org/your-repo
+    secretRef: {name: github, key: token}
+  sync:
+    mode: poll
+    pollInterval: 10m
+    filter: {labels: [beltwise]}
+  defaults:
+    workflowRef: {name: guided-review}
+    repositoryRefs: [{name: beltwise}]
+```
+
+Use `github-pr` for pull requests, `gitlab` for GitLab issues, and `gitlab-mr` for merge requests. For self-managed
+GitLab, also set `connection.url` to the instance base URL.
+
+## 2. Create the token Secret
+
+```bash
+printf '%s' "$GITHUB_TOKEN" | kubectl create secret generic github --from-file=token=/dev/stdin \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Use the minimum permissions needed to read the selected items. Add write permissions only when you enable a specific
+write-back or publication feature.
+
+## 3. Apply and synchronize
+
+```bash
+kubectl apply -f source.yaml
+```
+
+Then choose **Sync** in the console and select the Source. The result reports `created` and `updated` counts. Polling
+also runs at the configured interval, and repeated syncs are idempotent.
+
+Only items matching the filter are imported. `manual` and `internal` Sources do not appear in the Sync menu.
+
+## Control writes separately
+
+- `sync.bidirectional: true` permits clarification comments and human answers at the source.
+- `writeBack.issues` permits approved issue creation.
+- `writeBack.pullRequestReviews` lists review events the factory may post after approval.
+- Publication effects in a Workflow determine what is actually published.
+
+A Source permission alone does not publish anything; the Workflow and its gates still control the action.
+
+## Handle a moving change request
+
+An imported pull or merge request stays pinned to its original head. Re-sync records newer upstream state without moving
+the review underneath you. Use **Refresh from source** to check now and **Re-review at latest** to pin the newer head
+and restart deliberately.
+
+---
+
+<!-- source: docs/guide/how-to/review-and-approve-a-gate.md -->
+
+# Review and approve a gate
+
+1. Open the item showing **Needs you** or **AwaitingApproval**.
+2. In **Action required**, read the gate's criteria, approver roles, and where each decision sends the item.
+3. Open the covered artifacts and relevant check evidence. Select a passage to ask the producing agent a read-only
+   question or leave anchored feedback.
+4. Check whether a publication effect follows approval.
+5. Choose **Approve** only when the output and next action are acceptable. Otherwise reject with a specific reason.
+
+A rejection returns to the stage named by `onReject`. Its next run receives your reason and submitted feedback, so name
+the expected correction rather than writing only “rejected.”
+
+If an ApprovalPolicy is attached, its recorded signals explain a policy approval. A dry-run policy records what it would
+do while leaving the decision to you.
+
+See [Gates and clarifications](../gates.md).
+
+---
+
+<!-- source: docs/guide/how-to/answer-a-clarification.md -->
+
+# Answer a clarification
+
+An item becomes **Blocked** when an agent needs information it should not invent.
+
+1. Open the item and read each question in **Action required**.
+2. Answer every required question, including constraints or trade-offs the agent cannot discover from the repository.
+3. Submit the answers to resume the stage that asked.
+
+If the item came from a bidirectional Source, the questions may also be posted on the original issue. A human reply
+there is imported on a later sync and answers the clarification. BELTWISE marks its own comments so they are not treated
+as human answers.
+
+If you need more context before answering, use the read-only ask action to discuss the question with the agent. Asking a
+question does not resume or approve the item.
+
+---
+
+<!-- source: docs/guide/how-to/restart-an-item.md -->
+
+# Restart an item
+
+Use **Restart** when new context, corrected configuration, or review feedback requires another pass.
+
+1. Open the item and choose **Restart**.
+2. Select the stage to re-enter. For a multi-step stage, you can select a specific later step.
+3. Confirm the restart. Earlier stages keep their live output; the restarted and later work becomes superseded history
+   and no longer supplies gate evidence.
+
+Restarting from a step keeps the stage's earlier step results and reuses their artifacts. Restarting the first step is a
+stage restart.
+
+For an imported pull or merge request whose head moved, prefer **Re-review at latest**: it updates the pinned revision
+and restarts the review together. A restart alone reuses the item's current pinned revision.
+
+---
+
+<!-- source: docs/guide/how-to/troubleshoot.md -->
+
+# Troubleshoot an installation or item
+
+## Installation
+
+Run `./install.sh --check` first. It checks required commands, Docker access, and the generic Kustomize overlay without
+changing a cluster. Rerunning `./install.sh` is safe after fixing a problem.
+
+Inspect the local deployment:
+
+```bash
+kubectl --context kind-beltwise -n controlplane-system get pods
+kubectl --context kind-beltwise -n controlplane-system logs deploy/controlplane-controller-manager
+```
+
+Do not paste tokens, private source, or unredacted provider responses into a public issue.
+
+## Model provider
+
+If an item cannot start model work:
+
+- confirm the Secret exists in the ModelProvider's namespace;
+- confirm `secretRef.name` and `secretRef.key` match exactly;
+- confirm the provider's `baseUrl`, protocol type, and model names are valid for your account;
+- check whether the provider reported an authentication, quota, or rate-limit error.
+
+A provider failure is surfaced rather than silently retried forever. Fix the configuration or quota before restarting.
+
+## Repository and sandbox
+
+For clone failures, verify the URL, default branch, network path, and token permissions. For a private repository, both
+the read and publication permissions may matter.
+
+If a requested isolation class is unavailable, install and configure it or select a supported profile. BELTWISE does not
+silently downgrade an isolation requirement.
+
+## Checks
+
+Read the CheckRun's evidence header, scope, exit code, and failure excerpt. A check runs against a particular candidate;
+an old pass does not prove a newer commit. Infrastructure and missing-tool failures need environment fixes, not random
+code edits.
+
+## Source synchronization
+
+If the Sync menu reports no new items, check the label filter and whether the items were already imported. For zero or
+failed synchronization, verify the connector type, repository owner/name, instance URL, token permissions, and Secret
+reference.
+
+## Console
+
+The quickstart console runs in the foreground. Restart it with:
+
+```bash
+make -C controlplane kind-console KIND_UP_CLUSTER=beltwise
+```
+
+Then open http://127.0.0.1:3000. The local quickstart is not an authenticated, multi-user deployment; do not expose its
+loopback listeners directly to an untrusted network.
+
+## Still stuck?
+
+Open a public issue with the BELTWISE revision, the redacted command or resource, expected behavior, and observed error.
+For a suspected vulnerability, use [private reporting](https://github.com/ron96g/beltwise/security/advisories/new)
+instead.

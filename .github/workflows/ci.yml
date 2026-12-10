@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  controlplane:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: controlplane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controlplane/go.mod
+      # the bwrap acceptance tests launch dataplane/runner.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install
+        working-directory: dataplane
+      - run: go mod tidy
+      - run: make generate
+      - run: make manifests
+      - name: Generated manifests are up to date
+        run: |
+          if ! git diff --quiet -- config/; then
+            echo "generated CRDs/RBAC are stale; run 'make manifests generate' and commit"; exit 1
+          fi
+      - run: make build
+      - run: make vet
+      - run: make test
+
+  dataplane:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dataplane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm test
+
+  yaml-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controlplane/go.mod
+      - name: YAML is formatted (google/yamlfmt, pinned in controlplane/Makefile)
+        run: make -C controlplane lint-yaml
+
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Acceptance criteria are consistent
+        run: python tools/acceptance.py --check
+      # The definitions and their reference catalogs live in the manifests repository (ADR-0195); this is the guide index.
+      - name: The guide index is up to date
+        run: python tools/docs/gen.py --check
+
+  oss-distribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: pip install pyyaml
+      - run: npm --prefix site ci --no-audit --no-fund
+      - name: Public examples, installer, agent guide, and site
+        run: python -m unittest -v tools/tests/test_oss.py

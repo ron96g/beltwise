@@ -1,0 +1,96 @@
+# ADR-0019: runtime-neutral sandbox profiles. Adapters (podman, kubernetes, remote, …) translate them.
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: SandboxProfile
+metadata:
+  name: node-build
+spec:
+  image: docker.io/library/node:22-bookworm
+  resources: {cpu: "2", memory: 4Gi, pids: 512, timeout: 30m}
+  network:
+    mode: allowlist
+    allow: [registry.npmjs.org, github.com]
+  filesystem: {workspace: /workspace, rootReadOnly: true, tmpfs: [/tmp]}
+  user: "1000:1000"
+  isolation:
+    class: gvisor
+  # ADR-0080 §11: local `bwrap` provides `process`; the reviewed profile accepts it (a cluster satisfies `container`).
+  acceptWeakerIsolation: true
+  caches: # ADR-0151: persistent, shared per profile under the factory's --cache-root
+    - {name: npm, env: NPM_CONFIG_CACHE}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: SandboxProfile
+metadata:
+  name: go-build
+spec:
+  image: docker.io/library/golang:1.26-bookworm
+  resources: {cpu: "4", memory: 8Gi, pids: 1024, timeout: 60m}
+  env: # ADR-0033: plain values for every command (never secrets)
+    GOPROXY: https://proxy.golang.org,direct
+    # The declared image pins Go 1.26, but the local `bwrap` runtime executes the *host* Go (ADR-0080 §11). Generated
+    # files embed a flate-compressed OpenAPI spec whose bytes differ between Go minor versions, so `go generate` on a
+    # newer host rewrites them even when the spec is unchanged. Pin the exact toolchain the repository builds with
+    # (its `go` directive) so generation is reproducible. Keep this in step with the repository's Go version.
+    GOTOOLCHAIN: go1.26.11
+  tools: # ADR-0088: the factory provides these into its toolchain cache (on PATH, persistent), so no
+    # check has to know how to install them or how to put them on PATH.
+    - name: gotestsum
+      provides: bin/gotestsum
+      via: {type: goInstall, with: {module: gotest.tools/gotestsum@v1.13.0}}
+    # ADR-0092: controlplane's pre-commit `audit-gate` hook runs codespell during the publication commit. uv links the
+    # tool absolutely (/factory-tools/…); the relative link keeps `provides` resolvable from the factory side.
+    - name: codespell
+      provides: bin/codespell
+      via:
+        type: command
+        with:
+          command: >-
+            UV_TOOL_DIR=/factory-tools/uv-tools UV_TOOL_BIN_DIR=/factory-tools/bin uv tool install --quiet codespell==2.4.3
+            && ln -sfn ../uv-tools/codespell/bin/codespell /factory-tools/bin/codespell
+  network:
+    mode: allowlist
+    allow: [proxy.golang.org, sum.golang.org, storage.googleapis.com, github.com]
+  filesystem: {workspace: /workspace, rootReadOnly: true, tmpfs: [/tmp]}
+  user: "1000:1000"
+  isolation:
+    class: gvisor
+  # ADR-0080 §11: local `bwrap` provides `process`; the reviewed profile accepts it (a cluster satisfies `container`).
+  acceptWeakerIsolation: true
+  caches: # ADR-0151: persistent, shared per profile under the factory's --cache-root
+    - {name: gomod, env: GOMODCACHE}
+    - {name: gobuild, env: GOCACHE}
+    - {name: gopath, env: GOPATH}
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: SandboxProfile
+metadata:
+  name: manifests
+  annotations:
+    description: The definitions repository's checks (ADR-0196) - Python with pyyaml/jsonschema and yamlfmt, provided by the factory.
+spec:
+  image: docker.io/library/python:3.12-bookworm
+  resources: {cpu: "2", memory: 2Gi, pids: 512, timeout: 15m}
+  tools:
+    - name: yamlfmt
+      provides: bin/yamlfmt
+      via: {type: goInstall, with: {module: github.com/google/yamlfmt/cmd/yamlfmt@v0.17.2}}
+    - name: python
+      # `python` for the definitions tools: the image's (locally: the host's) python3, with pyyaml/jsonschema installed into
+      # the cache only when missing; uv is not on the sandbox's PATH (ADR-0196 §8).
+      provides: bin/python
+      via:
+        type: command
+        with:
+          command: >-
+            mkdir -p /factory-tools/bin && (python3 -c "import yaml, jsonschema" 2>/dev/null
+            || python3 -m pip install --quiet --target /factory-tools/pylib pyyaml jsonschema)
+            && printf '#!/bin/sh\nPYTHONPATH=/factory-tools/pylib${PYTHONPATH:+:$PYTHONPATH} exec python3 "$@"\n' > /factory-tools/bin/python
+            && chmod +x /factory-tools/bin/python
+  network:
+    mode: allowlist
+    allow: [proxy.golang.org, sum.golang.org, storage.googleapis.com, github.com, pypi.org, files.pythonhosted.org]
+  filesystem: {workspace: /workspace, rootReadOnly: true, tmpfs: [/tmp]}
+  user: "1000:1000"
+  isolation:
+    class: gvisor
+  acceptWeakerIsolation: true

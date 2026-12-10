@@ -1,0 +1,113 @@
+/* The board (ADR-0194 §3/§4, amended): the board and its columns have no borders or surfaces; each entry is a quiet
+   card (subtle surface, hairline border, small radius) stacked with a small gap and highlighted on hover. Only a Running entry gets the flow: a thin vertical
+   line at its left edge along which a short, soft cyan segment travels. --flow-speed and --flow-glow are the knobs.
+   Under reduced motion the line is a static faint cyan. */
+.column {
+  min-width: 180px;
+  flex: 1 1 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry {
+  --cyan: var(--mantine-color-cyan-5);
+  display: block;
+  position: relative;
+  padding: 10px 8px 10px 12px;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-xs);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.entry:hover {
+  background: var(--mantine-color-default-hover);
+  border-color: var(--mantine-color-dimmed);
+}
+
+.entry:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px;
+}
+
+.faded {
+  opacity: 0.6;
+}
+
+.running::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in srgb, var(--cyan) 50%, transparent) 38%,
+      var(--cyan) 50%,
+      transparent 62%
+    )
+    0 0 / 100% 300% no-repeat,
+    color-mix(in srgb, var(--cyan) 35%, transparent);
+  box-shadow: 0 0 var(--flow-glow, 8px) color-mix(in srgb, var(--cyan) 55%, transparent);
+  animation: flow var(--flow-speed, 3s) linear infinite;
+}
+
+/* The halo: a soft cyan bloom that travels down the left edge in step with the segment, plus a breathing tint. */
+.running {
+  overflow: hidden;
+  background: linear-gradient(to right, color-mix(in srgb, var(--cyan) 7%, transparent), transparent 40%), var(--mantine-color-body);
+}
+
+.running::after {
+  content: "";
+  position: absolute;
+  left: -30px;
+  top: 0;
+  width: 70px;
+  height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--cyan) 40%, transparent), transparent);
+  filter: blur(6px);
+  pointer-events: none;
+  animation: halo var(--flow-speed, 3s) linear infinite;
+}
+
+@keyframes flow {
+  from {
+    background-position: 0 100%, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0;
+  }
+}
+
+@keyframes halo {
+  from {
+    transform: translateY(-60px);
+  }
+  to {
+    transform: translateY(calc(var(--entry-h, 120px)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .running::before {
+    animation: none;
+    background: color-mix(in srgb, var(--cyan) 45%, transparent);
+    box-shadow: none;
+  }
+  .running::after {
+    display: none;
+  }
+}

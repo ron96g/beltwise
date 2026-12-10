@@ -1,0 +1,12 @@
+{
+  "name": "factory-mermaid-check",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Validates Mermaid diagrams with Mermaid's own parser for publish_artifact (ADR-0160). The mermaid version must equal ui/package-lock.json's.",
+  "type": "module",
+  "main": "check.mjs",
+  "dependencies": {
+    "jsdom": "26.1.0",
+    "mermaid": "12.4.0"
+  }
+}

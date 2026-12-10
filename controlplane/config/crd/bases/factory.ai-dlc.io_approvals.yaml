@@ -1,0 +1,289 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: approvals.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Approval
+    listKind: ApprovalList
+    plural: approvals
+    singular: approval
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Approval is a pending human decision at a gate.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Approval
+            properties:
+              approvers:
+                description: Approvers are the roles that may decide.
+                items:
+                  type: string
+                type: array
+              checkedCriteria:
+                description: CheckedCriteria are the criteria the human ticked when
+                  deciding (a record, not enforced; ADR-0135 §2).
+                items:
+                  type: string
+                type: array
+              comment:
+                description: |-
+                  Comment is the human's reason. A rejection carries one; it is delivered to the next runs of the item until the
+                  gate is decided again (ADR-0135 §3).
+                type: string
+              commit:
+                description: Commit is the item's candidate commit when the approval
+                  was created; policies are evaluated against it.
+                type: string
+                x-kubernetes-validations:
+                - message: the gate context is frozen at creation
+                  rule: self == oldSelf
+              criteria:
+                description: |-
+                  Criteria are the review criteria shown to the approver, copied from the gate that created this approval
+                  (ADR-0117 §5).
+                items:
+                  type: string
+                type: array
+              decidedBy:
+                description: 'DecidedBy records who decided: a human principal, or
+                  `policy:<name>`.'
+                type: string
+              decision:
+                description: |-
+                  Decision is written by a human, or by the Approval controller when an enforcing approval policy approves
+                  (decidedBy `policy:<name>`; the one rule-5 exception, ADR-0180 §3). A policy never rejects.
+                enum:
+                - approve
+                - reject
+                type: string
+              gateType:
+                description: GateType is the type of the gate that created this approval
+                  (engine-written; ADR-0180).
+                type: string
+                x-kubernetes-validations:
+                - message: the gate context is frozen at creation
+                  rule: self == oldSelf
+              policyRefs:
+                description: |-
+                  PolicyRefs are the effective approval policies: the gate's policyRefs narrowed by the repositories'
+                  approvalPolicyRefs (engine-written at creation; ADR-0180 §1). Empty: a human decides.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-validations:
+                - message: the gate context is frozen at creation
+                  rule: self == oldSelf
+              repositories:
+                description: Repositories are the item's repositories at creation
+                  (engine-written).
+                items:
+                  type: string
+                type: array
+                x-kubernetes-validations:
+                - message: the gate context is frozen at creation
+                  rule: self == oldSelf
+              stage:
+                description: Stage is the stage that created the approval.
+                type: string
+              unit:
+                description: |-
+                  Unit is deprecated and ignored (ADR-0153 removed the per-Unit review of ADR-0147 §4); an Approval that sets it is
+                  superseded by the engine. Kept only so stored objects still decode.
+                type: string
+              workItemRef:
+                description: WorkItemRef is the item awaiting the decision.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              workflow:
+                description: Workflow is the item's workflow at creation (engine-written;
+                  an approval policy's selector reads it).
+                type: string
+                x-kubernetes-validations:
+                - message: the gate context is frozen at creation
+                  rule: self == oldSelf
+            required:
+            - stage
+            - workItemRef
+            type: object
+            x-kubernetes-validations:
+            - message: the gate context is frozen at creation
+              rule: has(oldSelf.gateType) == has(self.gateType) && has(oldSelf.workflow)
+                == has(self.workflow) && has(oldSelf.repositories) == has(self.repositories)
+                && has(oldSelf.commit) == has(self.commit) && has(oldSelf.policyRefs)
+                == has(self.policyRefs)
+          status:
+            description: status defines the observed state of Approval
+            properties:
+              phase:
+                description: Phase is Pending, Approved, Rejected, or Superseded (a
+                  restart superseded the open approval, ADR-0133).
+                enum:
+                - Pending
+                - Approved
+                - Rejected
+                - Superseded
+                type: string
+              policies:
+                description: Policies are every evaluated policy's result, in name
+                  order, with their failing reasons.
+                items:
+                  description: ApprovalPolicyResult is one approval policy's evaluation
+                    on an Approval.
+                  properties:
+                    generation:
+                      description: Generation is the policy's metadata.generation
+                        evaluated.
+                      format: int64
+                      type: integer
+                    mode:
+                      description: Mode is the policy's mode (enforce, dry-run); empty
+                        when the policy could not be resolved or does not apply.
+                      type: string
+                    name:
+                      description: Name is the ApprovalPolicy.
+                      type: string
+                    passed:
+                      description: Passed reports that every rule passed.
+                      type: boolean
+                    reason:
+                      description: Reason is the first failing reason (empty when
+                        it passed).
+                      type: string
+                    signals:
+                      description: Signals are the rules' results in order.
+                      items:
+                        description: ApprovalSignalResult is one rule's signal result.
+                        properties:
+                          name:
+                            description: Name is the signal.
+                            type: string
+                          reason:
+                            description: Reason explains a fail or unknown, or what
+                              passed.
+                            type: string
+                          result:
+                            description: Result is pass, fail or unknown (unknown
+                              counts as fail).
+                            enum:
+                            - pass
+                            - fail
+                            - unknown
+                            type: string
+                        required:
+                        - name
+                        - result
+                        type: object
+                      type: array
+                    wouldApprove:
+                      description: WouldApprove is a dry-run policy whose rules all
+                        passed.
+                      type: boolean
+                  required:
+                  - name
+                  - passed
+                  type: object
+                type: array
+              policy:
+                description: Policy is the policy that approved the gate (enforce)
+                  or would have (dry-run).
+                properties:
+                  generation:
+                    description: Generation is the policy's metadata.generation evaluated.
+                    format: int64
+                    type: integer
+                  mode:
+                    description: Mode is the policy's mode (enforce, dry-run); empty
+                      when the policy could not be resolved or does not apply.
+                    type: string
+                  name:
+                    description: Name is the ApprovalPolicy.
+                    type: string
+                  passed:
+                    description: Passed reports that every rule passed.
+                    type: boolean
+                  reason:
+                    description: Reason is the first failing reason (empty when it
+                      passed).
+                    type: string
+                  signals:
+                    description: Signals are the rules' results in order.
+                    items:
+                      description: ApprovalSignalResult is one rule's signal result.
+                      properties:
+                        name:
+                          description: Name is the signal.
+                          type: string
+                        reason:
+                          description: Reason explains a fail or unknown, or what
+                            passed.
+                          type: string
+                        result:
+                          description: Result is pass, fail or unknown (unknown counts
+                            as fail).
+                          enum:
+                          - pass
+                          - fail
+                          - unknown
+                          type: string
+                      required:
+                      - name
+                      - result
+                      type: object
+                    type: array
+                  wouldApprove:
+                    description: WouldApprove is a dry-run policy whose rules all
+                      passed.
+                    type: boolean
+                required:
+                - name
+                - passed
+                type: object
+              policyEvaluated:
+                description: PolicyEvaluated records that the approval's policies
+                  were evaluated (once per Approval, ADR-0180 §3).
+                type: boolean
+              policyWaiting:
+                description: PolicyWaiting says why the policies are not evaluated
+                  yet (a check of the candidate still to finish).
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

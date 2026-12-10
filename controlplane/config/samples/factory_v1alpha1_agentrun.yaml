@@ -1,0 +1,9 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: AgentRun
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: agentrun-sample
+spec:
+# TODO(user): Add fields here

@@ -1,0 +1,19 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: SandboxProfile
+metadata:
+  name: read-only
+spec:
+  image: docker.io/library/node:22-bookworm
+  resources:
+    cpu: "2"
+    memory: 4Gi
+    pids: 512
+    timeout: 20m
+  network:
+    mode: none
+  filesystem:
+    workspace: /workspace
+    rootReadOnly: true
+    tmpfs: [/tmp]
+  isolation:
+    class: gvisor

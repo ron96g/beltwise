@@ -1,0 +1,206 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sandboxprofiles.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: SandboxProfile
+    listKind: SandboxProfileList
+    plural: sandboxprofiles
+    singular: sandboxprofile
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.image
+      name: Image
+      type: string
+    - jsonPath: .spec.isolation.class
+      name: Isolation
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          SandboxProfile is a definition CRD: where agents may run commands and write code (ADR-0116 §1). It is a KRM resource
+          applied from the repository's sandbox-profiles/*.yaml; the control plane resolves it from the API server, never the
+          filesystem (AGENTS.md rule 22). It is the sandbox definition — there is no Sandbox runtime kind.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of SandboxProfile
+            properties:
+              acceptWeakerIsolation:
+                description: |-
+                  AcceptWeakerIsolation records that the reviewed profile accepts a runtime that cannot provide its declared
+                  isolation (ADR-0080 §11).
+                type: boolean
+              caches:
+                description: |-
+                  Caches are persistent, writable caches the sandbox mounts from a factory-owned cache root, shared by every
+                  sandbox of this profile (ADR-0151): e.g. the Go module and build caches. Each sets its env var to the mount.
+                items:
+                  description: SandboxCache is one persistent cache of a profile.
+                  properties:
+                    env:
+                      description: Env is the environment variable set to the cache's
+                        path in the sandbox (e.g. GOMODCACHE).
+                      pattern: ^[A-Z_][A-Z0-9_]{0,63}$
+                      type: string
+                    name:
+                      description: Name is the cache's directory name under the profile's
+                        cache root.
+                      pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                      type: string
+                    runAccess:
+                      description: |-
+                        RunAccess is how an agent run on the kubernetes backend sees the cache (ADR-0205): readOnly (default) mounts the
+                        profile's shared cache read-only, scratch gives the run a fresh writable per-pod directory (e.g. a build cache).
+                        Checks always mount it writable.
+                      enum:
+                      - readOnly
+                      - scratch
+                      type: string
+                  required:
+                  - env
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+              env:
+                additionalProperties:
+                  type: string
+                description: Env are plain values set for every command in the sandbox
+                  (never secrets; ADR-0033).
+                type: object
+              filesystem:
+                description: Filesystem is how the sandbox's filesystem is laid out.
+                properties:
+                  rootReadOnly:
+                    description: RootReadOnly makes the sandbox's root filesystem
+                      read-only.
+                    type: boolean
+                  tmpfs:
+                    description: Tmpfs are the paths backed by a temporary filesystem.
+                    items:
+                      type: string
+                    type: array
+                  workspace:
+                    description: Workspace is where the item's code is mounted.
+                    type: string
+                type: object
+              image:
+                description: Image is the container image the sandbox runs (adapter-specific;
+                  a local runtime may ignore it).
+                type: string
+              isolation:
+                description: |-
+                  Isolation is the container runtime the profile's pods run under on the kubernetes backend (ADR-0198): a
+                  registered isolation class. Absent means gvisor; runc needs acceptWeakerIsolation; a class the cluster cannot
+                  serve is refused, never downgraded.
+                properties:
+                  class:
+                    description: 'Class is a registered isolation class: gvisor, kata
+                      or runc.'
+                    pattern: ^[a-z][a-z0-9-]{0,31}$
+                    type: string
+                  runtimeClassName:
+                    description: RuntimeClassName overrides the cluster RuntimeClass
+                      the class maps to; empty uses the deployment's mapping.
+                    maxLength: 253
+                    type: string
+                required:
+                - class
+                type: object
+              network:
+                description: Network is what the sandbox may reach.
+                properties:
+                  allow:
+                    description: Allow are the hosts an allowlist mode permits.
+                    items:
+                      type: string
+                    type: array
+                  mode:
+                    description: Mode is the network mode (e.g. none, allowlist).
+                    type: string
+                type: object
+              resources:
+                description: Resources bounds the sandbox's CPU, memory, processes
+                  and wall-clock time.
+                properties:
+                  cpu:
+                    description: CPU is the CPU limit (e.g. "2").
+                    type: string
+                  memory:
+                    description: Memory is the memory limit (e.g. "4Gi").
+                    type: string
+                  pids:
+                    description: Pids is the process limit.
+                    type: integer
+                  timeout:
+                    description: Timeout is the wall-clock budget (e.g. "30m").
+                    type: string
+                type: object
+              tools:
+                description: Tools are the binaries the profile promises the sandbox
+                  provides (ADR-0088).
+                items:
+                  description: SandboxTool is one binary a profile promises the sandbox
+                    provides (ADR-0088).
+                  properties:
+                    name:
+                      description: Name is the tool's name.
+                      type: string
+                    provides:
+                      description: Provides is the file whose presence is readiness,
+                        relative to the toolchain cache.
+                      type: string
+                    via:
+                      description: Via is how the factory obtains the tool.
+                      properties:
+                        type:
+                          description: Type selects the provisioner (the registry
+                            key).
+                          type: string
+                        with:
+                          description: With is the provisioner-specific payload, kept
+                            verbatim.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                      required:
+                      - type
+                      type: object
+                  required:
+                  - name
+                  - via
+                  type: object
+                type: array
+              user:
+                description: User is the sandbox's user (e.g. "1000:1000").
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

@@ -1,0 +1,95 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata: {name: code-review-report}
+spec:
+  format: json
+  description: >
+    The AI review of a factory candidate (ADR-0083 X63c, ADR-0095 §7): a verdict that drives the review→fix loop and
+    findings that name the changed file they are about. Coverage is not part of the report; the factory derives it from
+    the reviewer's recorded reads and acknowledgements.
+  schema:
+    version: "4" # ADR-0153: obligations[]; ADR-0179: findings[].units; ADR-0170: raisedBy, dropped
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      additionalProperties: false
+      required: [verdict, summary, findings]
+      properties:
+        verdict: {enum: [approve, changes-requested], description: 'Also the step outcome.'}
+        summary: {type: string, minLength: 20, maxLength: 4000, pattern: '\S', description: 'What the candidate does and how it relates to the plan.'}
+        findings:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [severity, path, message]
+            properties:
+              severity: {enum: [blocking, non-blocking]}
+              path: {type: string, minLength: 1, maxLength: 400, description: 'Repository path of the file the finding is about.'}
+              line: {type: integer, minimum: 1, description: 'Line in the candidate version; omit for file-level findings.'}
+              message: {type: string, minLength: 5, maxLength: 2000, description: 'What is wrong and why.'}
+              fix: {type: string, maxLength: 2000, description: 'For blocking findings: what to change and how to verify it.'}
+              units:
+                type: array
+                maxItems: 20
+                uniqueItems: true
+                items: {type: string, minLength: 1, maxLength: 64}
+                description: >-
+                  ADR-0179: the ids of the Units (from the units-of-work manifest) whose work the finding concerns. A loop
+                  back to implementation redoes exactly these Units and their downstream Units; a blocking finding that
+                  names none redoes every Unit.
+              raisedBy:
+                type: array
+                minItems: 1
+                maxItems: 16
+                description: >-
+                  ADR-0170: a fan-out judge only — the branch findings this finding merges, by branch name and finding id
+                  (from each branch-findings input). Never set family: the factory records the observed model family.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [branch, findingId]
+                  properties:
+                    branch: {type: string, minLength: 1, maxLength: 40}
+                    findingId: {type: string, minLength: 1, maxLength: 40}
+                    family: {type: string, maxLength: 40, description: 'Written by the factory (observed), never by an agent.'}
+        dropped:
+          type: array
+          maxItems: 200
+          description: >-
+            ADR-0170: a fan-out judge only — every branch finding not kept in findings, with why (duplicate of another,
+            out of scope, wrong). Every branch finding is either kept (raisedBy) or dropped.
+          items:
+            type: object
+            additionalProperties: false
+            required: [branch, findingId, reason]
+            properties:
+              branch: {type: string, minLength: 1, maxLength: 40}
+              findingId: {type: string, minLength: 1, maxLength: 40}
+              reason: {type: string, minLength: 3, maxLength: 500}
+        obligations:
+          type: array
+          maxItems: 100
+          description: >-
+            ADR-0153: your assessment of every manual obligation in your review-obligations input — no check proves them;
+            a human verifies them in the pull request with your verdict beside each.
+          items:
+            type: object
+            additionalProperties: false
+            required: [unit, obligation, verdict, evidence]
+            properties:
+              unit: {type: string, minLength: 1, maxLength: 64}
+              obligation: {type: string, minLength: 1, maxLength: 64}
+              verdict: {enum: [met, not-met, cannot-tell]}
+              evidence: {type: array, maxItems: 20, items: {type: string, minLength: 1, maxLength: 400}, description: 'Repository paths of the files that show it.'}
+              note: {type: string, maxLength: 2000}
+      allOf:
+        - if: {properties: {verdict: {const: approve}}}
+          then:
+            properties:
+              findings: {type: array, not: {type: array, contains: {type: object, properties: {severity: {const: blocking}}}}}
+        - if: {properties: {verdict: {const: changes-requested}}}
+          then:
+            properties:
+              findings: {type: array, contains: {type: object, properties: {severity: {const: blocking}}}}

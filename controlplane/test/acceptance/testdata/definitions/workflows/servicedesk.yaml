@@ -1,0 +1,84 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: servicedesk
+  annotations:
+    description: >
+      Service desk requests: classify → investigate (code research + analysis) → respond (draft reply)
+      → response-review [human] → publish-response [ticket-publication review, outbox delivery].
+      Automatic source synchronization remains read-only.
+spec:
+  phases:
+    - name: inception
+      stages:
+        - name: classify
+          steps:
+            - name: auto-classify
+              agentRef: {name: triager}
+              skillRefs: [{name: work-item-classification}]
+              model: {tier: fast}
+              inputs: [signal]
+              outputs: [classification]
+
+        - name: investigate
+          steps:
+            - name: research-request
+              agentRef: {name: code-researcher}
+              skillRefs: [{name: codebase-research}, {name: knowledge-base}]
+              inputs: [signal]
+              outputs: [research-notes]
+            - name: analyze-request
+              agentRef: {name: support-engineer}
+              skillRefs: [{name: service-request-analysis}, {name: human-clarification}, {name: knowledge-base}, {name: issue-proposal}]
+              inputs: [signal, research-notes]
+              outputs: [support-analysis]
+              outcomes: [resolvable, needs-info, needs-change, out-of-scope]
+          gate:
+            type: decision # routes on the analysis outcome
+            routes:
+              resolvable: {next: respond} # the reply answers the request
+              needs-info: {next: respond} # the reply asks for the missing information (ADR-0129 §4)
+              needs-change: {next: respond} # the reply names the proposed change (filed as a factory-plan item)
+              out-of-scope: {next: respond} # the reply says who can help
+
+    - name: operations
+      stages:
+        - name: respond
+          steps:
+            - name: draft-response
+              agentRef: {name: support-engineer}
+              skillRefs: [{name: customer-response-writing}]
+              inputs: [signal, support-analysis]
+              outputs: [customer-response]
+
+        - name: response-review
+          steps: []
+          gate:
+            type: human-approval
+            approvers: [{role: service-desk-agent}]
+            criteria:
+              - Correct and grounded in the analysis
+              - No internal details
+              - Ready to post on the ticket
+            routes:
+              approve: {next: publish-response}
+            onReject: {next: respond} # the reject reason reaches the agent as a "Human gate decision"
+
+        - name: publish-response
+          steps: []
+          # A registered `reply` publish effect (ADR-0070, ADR-0129 §1): it posts the approved `customer-response` to the
+          # item's source, only after response-review's human gate approved. The ticket-publication gate is the explicit
+          # visibility review (ADR-0129 §2); the publication itself is this effect, not a block inside the gate.
+          publish:
+            effects:
+              - {type: reply, artifactRef: customer-response, reviewStage: response-review}
+          gate:
+            type: ticket-publication
+            approvers: [{role: service-desk-agent}]
+            criteria:
+              - Exact reply reviewed
+              - Explicit public or internal visibility
+              - Optional ticket transition reviewed
+            routes:
+              approve: {end: true}
+            onReject: {next: respond}

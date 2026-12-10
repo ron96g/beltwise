@@ -1,0 +1,13 @@
+# The factory's data volume (ADR-0145, ADR-0174): the --data-root with mirrors, workspaces, sessions, caches and transcripts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: factory-data
+  namespace: system
+  labels:
+    app.kubernetes.io/name: controlplane
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi # mirrors + workspaces + sessions + caches + transcripts (ADR-0174); size for the repositories in use

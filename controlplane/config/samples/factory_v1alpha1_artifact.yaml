@@ -1,0 +1,18 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Artifact
+metadata:
+  labels:
+    app.kubernetes.io/name: controlplane
+    app.kubernetes.io/managed-by: kustomize
+  name: workitem-sample-plan
+spec:
+  workItemRef:
+    name: workitem-sample
+  stage: plan
+  type: plan
+  format: markdown
+  content: |
+    # Plan
+
+    - classify the item
+    - produce the plan

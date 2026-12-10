@@ -1,0 +1,166 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: discussions.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Discussion
+    listKind: DiscussionList
+    plural: discussions
+    singular: discussion
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.workItemRef.name
+      name: Item
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.commit
+      name: Commit
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Discussion is a runtime kind: a human's conversation with a live, read-only agent about a work item, owned by the
+          WorkItem (ADR-0191). It never moves the item; a proposed finding reaches the review only through a human's confirm.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: DiscussionSpec is an item's discussion with a live agent
+              (ADR-0191 §2). Written by the UI listener.
+            properties:
+              agentRef:
+                description: AgentRef is the agent that answers.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              commit:
+                description: 'Commit is the code state the session reads: the item''s
+                  candidate, else its pinned revision.'
+                type: string
+              decisions:
+                description: Decisions are the human's decisions on proposed findings,
+                  at most one per proposal.
+                items:
+                  description: DiscussionDecision is a human's decision on a finding
+                    the discussion agent proposed (ADR-0191 §5).
+                  properties:
+                    action:
+                      description: Action is what the human decided.
+                      enum:
+                      - confirmed
+                      - discarded
+                      type: string
+                    artifact:
+                      description: Artifact is the review report version the confirmed
+                        finding was appended to.
+                      type: string
+                    at:
+                      description: At is when the decision was recorded.
+                      format: date-time
+                      type: string
+                    by:
+                      description: By is the deciding principal.
+                      type: string
+                    proposal:
+                      description: Proposal is the proposal id the tool surface returned.
+                      maxLength: 64
+                      minLength: 1
+                      type: string
+                  required:
+                  - action
+                  - proposal
+                  type: object
+                maxItems: 200
+                type: array
+                x-kubernetes-list-type: atomic
+              openedBy:
+                description: OpenedBy is the principal who opened the discussion (ADR-0135
+                  §4).
+                type: string
+              repository:
+                description: Repository is the item's repository the session reads;
+                  empty when the item has none.
+                type: string
+              workItemRef:
+                description: WorkItemRef is the item discussed.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - agentRef
+            - workItemRef
+            type: object
+          status:
+            description: DiscussionStatus is the warm session's state, written only
+              by the Discussion controller.
+            properties:
+              lastTurnAt:
+                description: LastTurnAt is when the last turn was sent.
+                format: date-time
+                type: string
+              message:
+                description: Message says why the session failed or went idle.
+                type: string
+              phase:
+                description: DiscussionPhase is where a discussion's warm session
+                  is (ADR-0191 §2).
+                enum:
+                - Warming
+                - Ready
+                - Idle
+                - Failed
+                type: string
+              startedAt:
+                description: StartedAt is when the current session started.
+                format: date-time
+                type: string
+              turns:
+                description: Turns counts the turns sent to the current session.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,12 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factory-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: factory-manager
+subjects:
+  - kind: ServiceAccount
+    name: controlplane-controller-manager
+    namespace: controlplane-system

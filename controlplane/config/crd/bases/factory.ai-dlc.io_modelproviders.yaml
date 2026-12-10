@@ -1,0 +1,113 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: modelproviders.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: ModelProvider
+    listKind: ModelProviderList
+    plural: modelproviders
+    singular: modelprovider
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .spec.default
+      name: Default
+      type: boolean
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ModelProvider is a definition CRD: how a model tier maps to a vendor's models (ADR-0116 §1). It is a KRM resource
+          applied from the repository's model-providers/*.yaml; the control plane resolves it from the API server, never the
+          filesystem (AGENTS.md rule 22). Agents declare a tier, never a vendor or model name (rule 17).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ModelProvider
+            properties:
+              agentModels:
+                additionalProperties:
+                  type: string
+                description: AgentModels maps an agent name to a concrete model, overriding
+                  the agent's tier for that agent only (ADR-0028).
+                type: object
+              baseUrl:
+                description: BaseURL is the provider's API base URL.
+                type: string
+              catalog:
+                description: |-
+                  Catalog names the registered model catalog that lists which APIs each of the provider's models supports
+                  (ADR-0189 §1, e.g. github-copilot); absent means no catalog, so every candidate is kept.
+                minLength: 1
+                type: string
+              default:
+                description: Default marks the preferred provider when several secrets
+                  resolve (ADR-0014).
+                type: boolean
+              models:
+                additionalProperties:
+                  description: |-
+                    TierModels is a tier's mapping: the authored form is either a plain model string (one candidate whose family is the
+                    provider's name) or a list of candidates (ADR-0181 §1). It round-trips in the form it was written, so an existing
+                    provider stays valid unchanged. The schema is scoped open (string or list) on this value only; the shape is checked
+                    when the control plane decodes it (the resolver refuses the provider) and at authoring time by validate.py.
+                  x-kubernetes-preserve-unknown-fields: true
+                description: |-
+                  Models maps a model tier (reasoning, coding, fast) to a concrete model, or to a list of candidates tagged with
+                  their model family (ADR-0181 §1). A provider must map at least one tier.
+                minProperties: 1
+                type: object
+              secretRef:
+                description: SecretRef selects the Secret key holding the provider
+                  key. Only the reference appears in a resource (rule 16).
+                properties:
+                  key:
+                    description: Key within the Secret's data.
+                    minLength: 1
+                    type: string
+                  name:
+                    description: Name of the Secret.
+                    minLength: 1
+                    type: string
+                required:
+                - key
+                - name
+                type: object
+              type:
+                description: Type is the provider's protocol (e.g. openai-compatible,
+                  anthropic).
+                type: string
+            required:
+            - models
+            - type
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

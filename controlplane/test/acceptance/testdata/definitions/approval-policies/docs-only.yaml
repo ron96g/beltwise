@@ -1,0 +1,22 @@
+# A documentation-only change needs no human at the ship gate (ADR-0180). Dry-run until calibrated: it records whether
+# it would have approved, and a human still decides.
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ApprovalPolicy
+metadata:
+  name: docs-only
+spec:
+  mode: dry-run
+  selector:
+    gateTypes: [human-approval]
+    workflows: [factory-plan]
+    stages: [ship]
+  rules:
+    - signal: changed-paths
+      allow: ["docs/**", "**/*.md"]
+      # The checks below run on the agent-authored candidate: deny the build, test and CI definitions it could weaken.
+      deny: ["terraform/**", "**/*.tf", ".github/**", ".gitlab-ci.yml", "**/Makefile", "Makefile", "**/go.mod", "go.mod", "**/package.json", "package.json", "**/*_test.go", "**/*.test.ts", "**/*.test.tsx"]
+    - signal: diff-size
+      maxLinesChanged: 200
+      maxFiles: 20
+    - signal: checks
+      require: passed

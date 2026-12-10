@@ -1,0 +1,6 @@
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --egress-proxy-url=http://factory-egress:3128
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --egress-proxy-service=controlplane-system/controlplane-factory-egress

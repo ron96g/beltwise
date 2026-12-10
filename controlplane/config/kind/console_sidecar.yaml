@@ -1,0 +1,32 @@
+# The console as a sidecar of the manager: it shares the pod's loopback with the UI API (:8083) and the model proxy
+# (:8082), so neither leaves the pod. Built by `make ui-image` (factory-ui:dev).
+- op: add
+  path: /spec/template/spec/containers/-
+  value:
+    name: console
+    image: factory-ui:dev
+    imagePullPolicy: IfNotPresent
+    ports:
+      - name: console
+        containerPort: 7890
+    env:
+      - name: FACTORY_UI_API
+        value: http://127.0.0.1:8083
+    readinessProbe:
+      httpGet:
+        path: /
+        port: console
+      periodSeconds: 10
+    resources:
+      limits:
+        cpu: "1"
+        memory: 512Mi
+      requests:
+        cpu: 20m
+        memory: 128Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: false
+      runAsNonRoot: true
+      capabilities:
+        drop: ["ALL"]

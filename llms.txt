@@ -1,0 +1,39 @@
+# BELTWISE — user guide
+
+> BELTWISE runs work through composable, declarative agent workflows with human oversight.
+> This index contains only the public user documentation: installation, configuration,
+> building blocks, typed artifacts, workflows, and daily operation. Every page is plain Markdown.
+
+## Start here
+
+- [BELTWISE documentation](https://ron96g.github.io/beltwise/guide/): Install BELTWISE, configure your factory, compose workflows, and turn an intent into reviewed work.
+- [Getting started](https://ron96g.github.io/beltwise/guide/getting-started/): Install BELTWISE on a local kind cluster, configure a model, create your first work item, and approve its result.
+- [Use BELTWISE with your agent](https://ron96g.github.io/beltwise/guide/agent-guide/): Give a coding agent one documentation link and a safe, specific task to install and configure BELTWISE.
+- [Concepts](https://ron96g.github.io/beltwise/guide/concepts/): The small set of user-facing ideas behind BELTWISE work items, definitions, artifacts, workflows, and approvals.
+- [How BELTWISE works](https://ron96g.github.io/beltwise/guide/architecture/): A high-level guide to BELTWISE as a Kubernetes-native operator, its control and data planes, OpenCode harness, everything-as-code model, and data-plane safeguards.
+
+## Configure your factory
+
+- [Building blocks](https://ron96g.github.io/beltwise/guide/building-blocks/): Configure Repositories, Sources, Agents, Skills, ModelProviders, SandboxProfiles, and ApprovalPolicies for your BELTWISE installation.
+- [Artifacts](https://ron96g.github.io/beltwise/guide/artifacts/): Define typed agent outputs with Markdown contracts and JSON Schemas, and connect them to workflow inputs and outputs.
+- [Create a workflow](https://ron96g.github.io/beltwise/guide/workflows/): Compose agents, skills, artifacts, gates, checks, loops, and publication effects into a BELTWISE workflow.
+- [Workflow reference](https://ron96g.github.io/beltwise/guide/stage-blocks/): User-facing reference for workflow phases, stages, steps, inputs, outputs, gates, loops, fan-out, and publish effects.
+
+## Use BELTWISE
+
+- [Daily use](https://ron96g.github.io/beltwise/guide/user-journey/): Create work, watch progress, inspect artifacts and evidence, respond to agents, and control publication from the console.
+- [Gates and clarifications](https://ron96g.github.io/beltwise/guide/gates/): Understand when BELTWISE waits for information, approval, check evidence, or a review decision.
+- [Create a work item](https://ron96g.github.io/beltwise/guide/how-to/create-a-work-item/): Start BELTWISE work from the console or a WorkItem resource with an explicit workflow and repository.
+- [Connect and sync a source](https://ron96g.github.io/beltwise/guide/how-to/sync-from-a-source/): Import labelled GitHub or GitLab issues and change requests into BELTWISE with explicit workflow and repository defaults.
+- [Review and approve a gate](https://ron96g.github.io/beltwise/guide/how-to/review-and-approve-a-gate/): Evaluate covered artifacts, give anchored feedback, and approve or reject a BELTWISE gate deliberately.
+- [Answer a clarification](https://ron96g.github.io/beltwise/guide/how-to/answer-a-clarification/): Resume a blocked BELTWISE work item by answering the agent's questions in the console or at a bidirectional source.
+- [Restart an item](https://ron96g.github.io/beltwise/guide/how-to/restart-an-item/): Redo a BELTWISE workflow from a chosen stage or step without losing the earlier run and artifact history.
+- [Troubleshoot an installation or item](https://ron96g.github.io/beltwise/guide/how-to/troubleshoot/): Diagnose common quickstart, provider, source, sandbox, check, and console problems without exposing secrets.
+
+## Complete guide and examples
+
+- [llms-full.txt](https://ron96g.github.io/beltwise/llms-full.txt): the complete public guide in one file for a one-shot agent read.
+- [Generic quickstart resources](https://github.com/ron96g/beltwise/tree/main/examples/quickstart): a minimal valid Agent, Skill, ArtifactType, Workflow, Repository, Source, ModelProvider, and SandboxProfile.
+
+To configure BELTWISE with an agent, give it llms-full.txt and a specific task. Ask before applying
+resources, creating WorkItems, using credentials, changing Kubernetes contexts, or enabling publication.

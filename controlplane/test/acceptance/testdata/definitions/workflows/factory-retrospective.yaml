@@ -1,0 +1,124 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: factory-retrospective
+  labels:
+    factory.ai-dlc.io/internal: "true"
+  annotations:
+    description: >
+      A retrospective over the factory's observed record (ADR-0196): the analyst reads the factory-produced
+      retrospective-evidence and proposes action items as a decision sheet → the reviewer challenges it (loop) → a human
+      accepts, edits or rejects each action item and approves → the developer applies only the accepted items to the
+      definitions repository → its checks → a draft pull request with each item's expected effect, then the pull request
+      feedback loop (ADR-0161). A later retrospective measures each merged item's effect.
+spec:
+  phases:
+    - name: improvement
+      stages:
+        - name: analyze
+          steps:
+            - name: propose
+              agentRef: {name: retrospective-analyst}
+              # `improvement-review` is the reviewer's challenge on a loop's re-run; absent on the first pass (ADR-0121 §3).
+              inputs: [signal, retrospective-evidence, improvement-review]
+              outputs: [retrospective-report]
+            - name: challenge
+              agentRef: {name: retrospective-reviewer}
+              model: {differFrom: [analyze/propose]}
+              inputs: [retrospective-report, retrospective-evidence]
+              outputs: [improvement-review]
+              outcomes: [approve, changes-requested]
+          # The report's action items are a decision sheet: a human decides each one in Action required before the gate,
+          # and the stage re-runs once with the decisions (ADR-0139, ADR-0149).
+          loop:
+            when: {outcome: changes-requested}
+            maxAttempts: 2
+          gate:
+            type: retrospective-review
+            approvers: [{role: tech-lead}]
+            criteria:
+              - Every action item cites the factory's evidence and has a measurable expected effect.
+              - Only the accepted (or edited) action items will be implemented, as a pull request a human reviews.
+              - No action item weakens a human gate, a check or a safety rule.
+            routes:
+              approve: {next: implement}
+    - name: construction
+      stages:
+        - name: implement
+          # Nothing accepted (no action items, or all rejected) means nothing to implement: the item ends Done without
+          # running the stage (ADR-0196 §7).
+          requires:
+            inputs: [accepted-action-items]
+            otherwise: {end: true}
+            message: no action items accepted; nothing to implement
+          steps:
+            - name: apply-action-items
+              agentRef: {name: developer}
+              skillRefs: [{name: retrospective-implementation}]
+              inputs: [accepted-action-items, retrospective-report, retrospective-evidence]
+              outputs: [source-code]
+          gate:
+            type: verified-checks
+            check: definitions
+            routes:
+              pass: {next: ship}
+              fail: {next: implement}
+    - name: operations
+      stages:
+        - name: ship
+          steps:
+            - name: describe-change
+              agentRef: {name: release-manager}
+              skillRefs: [{name: pull-request-description}]
+              inputs: [signal, retrospective-report, accepted-action-items, change-summary, check-evidence, feedback-plan]
+              outputs: [pr-description]
+          # The pull request body also lists each accepted item's metric, factory baseline and target (ADR-0196 §5).
+          publish:
+            effects:
+              - {type: pullRequest, draft: true, artifactRef: pr-description}
+              - {type: prFeedbackReplies, artifactRef: feedback-plan}
+          gate:
+            type: human-approval
+            approvers: [{role: tech-lead}]
+            criteria:
+              - The change implements exactly the accepted action items and its checks pass.
+            routes:
+              approve: {next: await-feedback}
+            onReject: {next: ship}
+    - name: feedback
+      stages:
+        - name: await-feedback
+          gate:
+            type: pull-request-feedback
+            settleSeconds: 120
+            routes:
+              feedback: {next: triage-feedback}
+              merged: {end: true}
+              closed: {close: true}
+        - name: triage-feedback
+          steps:
+            - name: triage-pr-feedback
+              agentRef: {name: reviewer}
+              skillRefs: [{name: pr-feedback-triage}]
+              inputs: [pr-context, accepted-action-items, retrospective-report]
+              outputs: [feedback-plan]
+          gate:
+            type: human-approval
+            approvers: [{role: tech-lead}]
+            criteria:
+              - Every point of the review is triaged, and only agreed changes will be made.
+            routes:
+              approve: {next: address-feedback}
+        - name: address-feedback
+          steps:
+            - name: address-review-feedback
+              agentRef: {name: developer}
+              skillRefs: [{name: retrospective-implementation}]
+              inputs: [feedback-plan, pr-context, accepted-action-items]
+              outputs: [source-code]
+          gate:
+            type: verified-checks
+            check: definitions
+            routes:
+              pass: {next: ship}
+              fail: {next: address-feedback}

@@ -1,0 +1,18 @@
+# The egress allowlist proxy (ADR-0202): check pods with a `network: allowlist` SandboxProfile reach the internet only
+# through it. Use it beside the kubernetes-backend component, from an overlay over config/default:
+#   resources: [../default]
+#   components: [../kubernetes-backend, ../egress]
+# The proxy runs the manager image's `/egress` binary as its own Deployment; only its pods get internet egress (443,
+# and 80 for an entry that names it; never a private, link-local or metadata range). It asks the manager's runtime listener for every connection with the
+# calling pod's own egress token; it holds no credential. config/runs allows the run namespace to reach it on 3128.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - deployment.yaml
+  - service.yaml
+  - network_policy.yaml
+patches:
+  - path: manager_patch.yaml
+    target:
+      kind: Deployment
+      name: controller-manager

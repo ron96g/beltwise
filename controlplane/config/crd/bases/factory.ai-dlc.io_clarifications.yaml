@@ -1,0 +1,138 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: clarifications.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Clarification
+    listKind: ClarificationList
+    plural: clarifications
+    singular: clarification
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Clarification is a pending question that blocks an item.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Clarification
+            properties:
+              answeredBy:
+                description: AnsweredBy records who answered.
+                type: string
+              answers:
+                description: Answers are written by a human, one per question.
+                items:
+                  type: string
+                type: array
+              decisionAnswers:
+                description: DecisionAnswers are written by a human, one per decision
+                  answered (ADR-0139 §1).
+                items:
+                  description: 'DecisionAnswer is a human''s answer to one decision:
+                    one of its options, or "other" with a note.'
+                  properties:
+                    choice:
+                      description: Choice is one of the decision's options, or "other"
+                        (the note then says what).
+                      type: string
+                    decisionId:
+                      type: string
+                    note:
+                      type: string
+                  required:
+                  - decisionId
+                  type: object
+                type: array
+              decisions:
+                description: |-
+                  Decisions are a plan's decision-sheet questions, carried structurally when the clarification asks a human to
+                  decide a plan (ADR-0139 §1); Questions then holds their question texts in the same order.
+                items:
+                  description: DecisionQuestion is one decision of a plan's decision
+                    sheet (the implementation-plan's `decisions[]`).
+                  properties:
+                    id:
+                      type: string
+                    options:
+                      items:
+                        type: string
+                      type: array
+                    question:
+                      type: string
+                    rationale:
+                      type: string
+                    recommendation:
+                      type: string
+                    required:
+                      type: boolean
+                  required:
+                  - id
+                  - options
+                  - question
+                  type: object
+                type: array
+              questions:
+                description: Questions are the questions a human must answer.
+                items:
+                  type: string
+                type: array
+              stage:
+                description: Stage is the stage that asked.
+                type: string
+              workItemRef:
+                description: WorkItemRef is the blocked item.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - questions
+            - stage
+            - workItemRef
+            type: object
+          status:
+            description: status defines the observed state of Clarification
+            properties:
+              phase:
+                description: Phase is Open or Answered.
+                enum:
+                - Open
+                - Answered
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,12 @@
+# Pod Security Admission `restricted` is enforced: every pod the backend creates is non-root, drops all capabilities,
+# uses RuntimeDefault seccomp and no host path; anything weaker is refused by the API server.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: factory-runs
+  labels:
+    app.kubernetes.io/name: software-factory
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

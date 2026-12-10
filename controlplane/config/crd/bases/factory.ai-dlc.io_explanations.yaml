@@ -1,0 +1,155 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: explanations.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Explanation
+    listKind: ExplanationList
+    plural: explanations
+    singular: explanation
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.runRef.name
+      name: Run
+      type: string
+    - jsonPath: .spec.agentRef.name
+      name: Agent
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Explanation is a runtime kind: a read-only question to an agent about its earlier run and the agent's answer,
+          owned by the WorkItem (ADR-0144 §3). It never feeds a run's inputs and never moves an item.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ExplanationSpec is a question a human asked an agent about one of its runs (ADR-0144 §3). Written once by the asking
+              side (the console's UI listener).
+            properties:
+              agentRef:
+                description: AgentRef is the agent that did the work and answers in
+                  its own voice.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              askedBy:
+                description: AskedBy is the asking principal (ADR-0135 §4).
+                type: string
+              question:
+                description: Question is what the human asked.
+                maxLength: 4096
+                minLength: 1
+                type: string
+              quote:
+                description: Quote is the passage the question is about, when asked
+                  from a selection.
+                maxLength: 4096
+                type: string
+              runRef:
+                description: RunRef is the AgentRun whose work is explained.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              thread:
+                description: Thread names the previous Explanation of the conversation,
+                  so a follow-up carries its context.
+                type: string
+              via:
+                description: Via is where the question was asked.
+                enum:
+                - popover
+                - rivet
+                type: string
+              workItemRef:
+                description: WorkItemRef is the item the explained run belongs to.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - agentRef
+            - question
+            - runRef
+            - via
+            - workItemRef
+            type: object
+          status:
+            description: ExplanationStatus is the answer, written once by the explaining
+              side through the UI listener's answer route.
+            properties:
+              answer:
+                description: Answer is the agent's explanation (bounded).
+                maxLength: 65536
+                type: string
+              answeredAt:
+                description: AnsweredAt is when the answer was recorded.
+                format: date-time
+                type: string
+              message:
+                description: Message is why answering failed.
+                type: string
+              model:
+                description: Model is the model (tier) that answered.
+                type: string
+              phase:
+                description: ExplanationPhase is where an explain answer is.
+                enum:
+                - Answering
+                - Answered
+                - Failed
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

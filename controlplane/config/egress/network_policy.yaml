@@ -1,0 +1,72 @@
+# The egress proxy's own isolation (ADR-0202): only the run namespace reaches it, and it reaches only the runtime
+# listener, the cluster DNS and the internet on 443 (and 80, for an allowlist entry that names it; still CONNECT only) —
+# never a private, link-local, metadata, benchmark, multicast or IPv4-translated range: the excepts mirror the proxy's
+# own blocked list, which it also enforces itself after resolving. ::ffff:0:0/96 (IPv4-mapped) cannot be listed: the API
+# server parses it as an IPv4 range, not a subset of ::/0; the 0.0.0.0/0 excepts and the proxy's own check cover it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: controlplane-factory-egress
+  namespace: controlplane-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: factory-egress
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: factory-runs
+      ports:
+        - protocol: TCP
+          port: 3128
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              control-plane: controller-manager
+      ports:
+        - protocol: TCP
+          port: 9443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/3
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::/128
+              - ::1/128
+              - 64:ff9b::/96
+              - fc00::/7
+              - fe80::/10
+              - fd00:ec2::254/128
+              - ff00::/8
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80

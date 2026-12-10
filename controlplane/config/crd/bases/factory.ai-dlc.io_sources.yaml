@@ -1,0 +1,223 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sources.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: Source
+    listKind: SourceList
+    plural: sources
+    singular: source
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .spec.sync.mode
+      name: Mode
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Source is a definition CRD: how the factory imports work from an external system and writes back to it
+          (ADR-0115 §1). It is a KRM resource applied from the repository's sources/*.yaml; the control plane resolves it from
+          the API server, never the filesystem (AGENTS.md rule 22).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Source
+            properties:
+              connection:
+                description: |-
+                  Connection is where the source's items live and how to authenticate. Its settings differ per connector, so
+                  unknown fields are preserved (ADR-0115 §3); the common fields are typed.
+                properties:
+                  deployment:
+                    description: Deployment is the deployment shape of a hosted connector
+                      (e.g. Jira cloud vs datacenter).
+                    type: string
+                  repo:
+                    description: Repo is the repository a GitHub source reads (`owner/name`).
+                    type: string
+                  secretRef:
+                    description: SecretRef selects the Secret key holding the connector's
+                      token.
+                    properties:
+                      key:
+                        description: Key within the Secret's data.
+                        minLength: 1
+                        type: string
+                      name:
+                        description: Name of the Secret.
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  url:
+                    description: URL is the API base URL (e.g. a Jira instance).
+                    type: string
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              defaults:
+                description: Defaults are the resources a synced item inherits.
+                properties:
+                  repositoryRefs:
+                    description: RepositoryRefs name the repositories a synced item
+                      works on.
+                    items:
+                      description: LocalRef is a typed reference to another resource
+                        in the same namespace.
+                      properties:
+                        name:
+                          description: Name of the referenced resource.
+                          type: string
+                        namespace:
+                          description: Namespace; defaults to the referring object's
+                            namespace.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                  workflowRef:
+                    description: WorkflowRef names the Workflow that drives a synced
+                      item.
+                    properties:
+                      name:
+                        description: Name of the referenced resource.
+                        type: string
+                      namespace:
+                        description: Namespace; defaults to the referring object's
+                          namespace.
+                        type: string
+                    required:
+                    - name
+                    type: object
+                type: object
+              mapping:
+                additionalProperties:
+                  type: string
+                description: Mapping maps an item's fields to the WorkItem's (e.g.
+                  title → fields.summary).
+                type: object
+              sync:
+                description: Sync is how the source is kept in step with the factory.
+                properties:
+                  bidirectional:
+                    description: Bidirectional permits the factory to write back (comment
+                      on) the source's items.
+                    type: boolean
+                  filter:
+                    description: |-
+                      Filter narrows the items a source fetches. Its settings differ per connector, so unknown fields are preserved
+                      (ADR-0115 §3); the common fields are typed.
+                    properties:
+                      jql:
+                        description: JQL is a Jira query selecting the items to import.
+                        type: string
+                      labels:
+                        description: Labels selects items carrying one of these labels.
+                        items:
+                          type: string
+                        type: array
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  mode:
+                    description: Mode is poll or webhook.
+                    enum:
+                    - webhook
+                    - poll
+                    type: string
+                  pollInterval:
+                    description: PollInterval is how often a poll source is synced.
+                    type: string
+                type: object
+              type:
+                description: Type selects the connector (the registry key).
+                type: string
+              writeBack:
+                description: WriteBack are the explicit human-reviewed actions a source
+                  permits.
+                properties:
+                  issues:
+                    description: Issues permits creating issues in the tracker (ADR-0066).
+                    properties:
+                      fields:
+                        description: Fields are the tracker-specific issue fields
+                          (an arbitrary JSON object), preserved verbatim.
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                      issueType:
+                        description: IssueType is the tracker issue type new issues
+                          are created with.
+                        type: string
+                      linkOrigin:
+                        description: LinkOrigin links a created follow-up ticket to
+                          its origin ticket (ADR-0068).
+                        type: boolean
+                      project:
+                        description: Project is the tracker project new issues are
+                          created in.
+                        type: string
+                    type: object
+                  pullRequestReviews:
+                    description: PullRequestReviews are the review actions the factory
+                      may post (ADR-0094).
+                    items:
+                      enum:
+                      - comment
+                      - approve
+                      - request-changes
+                      type: string
+                    type: array
+                  replyVisibilities:
+                    description: ReplyVisibilities are the visibilities a reply may
+                      be posted with.
+                    items:
+                      enum:
+                      - public
+                      - internal
+                      type: string
+                    type: array
+                  transitions:
+                    description: Transitions permits live tracker transitions, confirmed
+                      by a human.
+                    type: boolean
+                type: object
+            required:
+            - type
+            type: object
+            x-kubernetes-validations:
+            - message: poll mode needs sync.pollInterval
+              rule: '!has(self.sync) || !has(self.sync.mode) || self.sync.mode !=
+                ''poll'' || has(self.sync.pollInterval)'
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

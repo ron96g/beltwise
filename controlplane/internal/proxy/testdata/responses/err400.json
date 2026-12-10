@@ -1,0 +1,1 @@
+{"error":{"message":"Invalid type for 'input[0].content': expected one of an array of objects or string, but got an integer instead.","code":"invalid_request_body"}}

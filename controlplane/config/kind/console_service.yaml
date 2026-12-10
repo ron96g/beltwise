@@ -1,0 +1,16 @@
+# The console on the kind node's port 30789, which the kind cluster maps to the host's 127.0.0.1:7890
+# (hack/kind/cluster.sh). Only the console's port is exposed; the UI API stays on the pod's loopback.
+apiVersion: v1
+kind: Service
+metadata:
+  name: controlplane-console
+  namespace: controlplane-system
+spec:
+  type: NodePort
+  selector:
+    control-plane: controller-manager
+  ports:
+    - name: console
+      port: 7890
+      targetPort: console
+      nodePort: 30789

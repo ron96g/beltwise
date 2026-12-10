@@ -1,0 +1,35 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: Workflow
+metadata:
+  name: factory-e2e
+  annotations:
+    description: >-
+      A minimal artifact-mediated workflow (M19, ADR-0121): the item's intent travels as the `signal` entry artifact,
+      and each stage communicates only through artifacts — plan reads the signal and produces the implementation-plan,
+      design reads the plan and produces the domain-model, implement reads both and changes the code. It is the
+      end-to-end slice the pipeline is proven on.
+spec:
+  phases:
+    - name: delivery
+      stages:
+        - name: plan
+          steps:
+            - name: produce-plan
+              agentRef: {name: planner}
+              skillRefs: [{name: implementation-planning}]
+              inputs: [signal]
+              outputs: [implementation-plan]
+        - name: design
+          steps:
+            - name: domain-model
+              agentRef: {name: architect}
+              skillRefs: [{name: domain-driven-design}]
+              inputs: [implementation-plan]
+              outputs: [domain-model]
+        - name: implement
+          steps:
+            - name: write-code
+              agentRef: {name: developer}
+              skillRefs: [{name: test-driven-development}]
+              inputs: [domain-model, implementation-plan]
+              outputs: [source-code]

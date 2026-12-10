@@ -1,0 +1,415 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: workitems.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: WorkItem
+    listKind: WorkItemList
+    plural: workitems
+    singular: workitem
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: WorkItem is the Schema for the workitems API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of WorkItem
+            properties:
+              context:
+                description: Additional team context (Markdown), written by humans
+                  only.
+                type: string
+              description:
+                description: Markdown description.
+                type: string
+              externalRef:
+                description: ExternalRef is the item's reference in its Source, when
+                  it was synced from one.
+                properties:
+                  id:
+                    description: ID is the item's id in the source (e.g. a GitHub
+                      issue number).
+                    type: string
+                  url:
+                    description: URL is the item's address in the source.
+                    type: string
+                required:
+                - id
+                type: object
+              repositoryRefs:
+                description: Repositories the item works on.
+                items:
+                  description: LocalRef is a typed reference to another resource in
+                    the same namespace.
+                  properties:
+                    name:
+                      description: Name of the referenced resource.
+                      type: string
+                    namespace:
+                      description: Namespace; defaults to the referring object's namespace.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              restart:
+                description: |-
+                  Restart asks the engine to re-enter a stage with a fresh round (ADR-0133). A human writes it through the console;
+                  the engine handles each id exactly once (status.restartHandled).
+                properties:
+                  id:
+                    description: ID identifies the request; a new id is a new restart.
+                    minLength: 1
+                    type: string
+                  reason:
+                    description: |-
+                      Reason says why the restart was requested; the engine shows it as the item's message (an automatic re-review,
+                      ADR-0211). Empty for a human's restart.
+                    maxLength: 256
+                    type: string
+                  stage:
+                    description: Stage to re-enter; empty means the workflow's first
+                      stage.
+                    type: string
+                  step:
+                    description: Step of the stage to restart at; empty means its
+                      first step (ADR-0138).
+                    type: string
+                required:
+                - id
+                type: object
+                x-kubernetes-validations:
+                - message: restart.step requires restart.stage
+                  rule: '!has(self.step) || has(self.stage)'
+              revision:
+                description: |-
+                  Revision is the revision the item's runs start from (e.g. a pull request's head); empty means the repository's
+                  pinned base. It pins the per-item Workspace's baseRef, so every run of the item reviews that revision (ADR-0129
+                  §3). A review reads it read-only and exports nothing.
+                maxLength: 255
+                pattern: ^[^-\x00-\x20\x7f][^\x00-\x20\x7f]*$
+                type: string
+              sourceRef:
+                description: Source the item came from.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              title:
+                description: Title of the item.
+                type: string
+              upstream:
+                description: |-
+                  Upstream is the item's state in its source as the last sync observed it (ADR-0141): the source's latest revision
+                  (a pull request's head) and update time. Sync records it and never moves Revision; a human re-reviews at the
+                  latest revision explicitly.
+                properties:
+                  observedAt:
+                    description: ObservedAt is when the factory last recorded a change
+                      of the upstream state (or refreshed the item).
+                    format: date-time
+                    type: string
+                  revision:
+                    description: Revision is the source's latest revision (a pull
+                      request's head sha); empty for an issue.
+                    type: string
+                  updatedAt:
+                    description: UpdatedAt is when the item last changed in the source.
+                    format: date-time
+                    type: string
+                type: object
+              workflowRef:
+                description: Workflow that drives the item.
+                properties:
+                  name:
+                    description: Name of the referenced resource.
+                    type: string
+                  namespace:
+                    description: Namespace; defaults to the referring object's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - sourceRef
+            - title
+            type: object
+          status:
+            description: status defines the observed state of WorkItem
+            properties:
+              candidateCommit:
+                description: |-
+                  candidateCommit is the item's latest candidate commit (an agent run's ingested exportRef); a check gate verifies
+                  it (ADR-0103 §3).
+                type: string
+              conditions:
+                description: conditions represent the current state of the WorkItem
+                  resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              fanOutFamilies:
+                description: |-
+                  fanOutFamilies are the family sets the item's `each-family` fan-out steps expanded over, one per stage/step (the
+                  newest round), resolved once when the round's fan-out started so a reconcile never re-expands it (ADR-0207).
+                items:
+                  description: FanOutFamilies is the family set one round of an `each-family`
+                    fan-out step runs every branch on (ADR-0207).
+                  properties:
+                    diversity:
+                      description: Diversity is met with two or more families, else
+                        unmet.
+                      enum:
+                      - met
+                      - unmet
+                      - unconstrained
+                      type: string
+                    families:
+                      description: Families in pool order; empty when no pool was
+                        available (every branch runs once, unpinned).
+                      items:
+                        type: string
+                      type: array
+                    reason:
+                      type: string
+                    round:
+                      format: int32
+                      type: integer
+                    stage:
+                      type: string
+                    step:
+                      type: string
+                  required:
+                  - round
+                  - stage
+                  - step
+                  type: object
+                type: array
+              lastActivityAt:
+                description: |-
+                  lastActivityAt is when phase, stage, round or message last changed (ADR-0212); bookkeeping status writes leave
+                  it alone. The board orders by it.
+                format: date-time
+                type: string
+              lastCheck:
+                description: lastCheck is the check the last check gate ran and its
+                  result.
+                properties:
+                  evidenceRef:
+                    description: EvidenceRef is the name of the CheckRun that holds
+                      the evidence.
+                    type: string
+                  name:
+                    description: Name is the Repository.spec.checks entry that ran.
+                    type: string
+                  result:
+                    description: Result is the check's verdict.
+                    enum:
+                    - pass
+                    - fail
+                    type: string
+                required:
+                - name
+                - result
+                type: object
+              lastOutcome:
+                description: lastOutcome is the outcome the previous stage reported,
+                  used by a decision gate to route.
+                type: string
+              message:
+                description: message explains the current state.
+                type: string
+              observedGeneration:
+                description: observedGeneration is the spec generation this status
+                  reflects.
+                format: int64
+                type: integer
+              phase:
+                description: phase of the item.
+                enum:
+                - New
+                - Running
+                - Waiting
+                - Blocked
+                - AwaitingApproval
+                - Done
+                - Closed
+                - Failed
+                type: string
+              pullRequest:
+                description: pullRequest is the pull request the item's publish opened
+                  and the factory watches for feedback (ADR-0161).
+                properties:
+                  branch:
+                    description: Branch is the head branch the factory pushes the
+                      item's candidate to.
+                    type: string
+                  feedbackRound:
+                    description: |-
+                      FeedbackRound is the round a detected feedback round's first stage runs in (ADR-0164): when the item is back at
+                      the watch gate, the seen marks are raised to the newest ids of that stage's pr-context snapshots from this round
+                      on (what triage read), then it is cleared.
+                    format: int32
+                    type: integer
+                  head:
+                    description: Head is the commit the factory last pushed to the
+                      branch.
+                    type: string
+                  number:
+                    description: Number is the pull request's number in the source.
+                    format: int64
+                    type: integer
+                  seenCommentId:
+                    format: int64
+                    type: integer
+                  seenReviewId:
+                    description: |-
+                      SeenReviewID and SeenCommentID are the newest review and review-comment ids a feedback round has taken
+                      (high-water marks), so the same feedback never starts a second round.
+                    format: int64
+                    type: integer
+                  state:
+                    description: 'State is the pull request''s last observed state:
+                      open, merged or closed.'
+                    type: string
+                  url:
+                    description: URL is the pull request's web URL.
+                    type: string
+                required:
+                - number
+                type: object
+              restartHandled:
+                description: restartHandled is the id of the last spec.restart the
+                  engine handled (ADR-0133).
+                type: string
+              reviewFollowUp:
+                description: |-
+                  reviewFollowUp is the state of a pull request review's follow-up rounds (ADR-0172): what the last round reviewed
+                  and which replies it took.
+                properties:
+                  pendingHead:
+                    description: |-
+                      PendingHead is the head a recorded round re-pins spec.revision to; set before the re-pin and cleared when the
+                      round is entered, so a failed write after it resumes the same round.
+                    type: string
+                  repliesSince:
+                    description: 'RepliesSince is the reply mark the current round
+                      compares against: a human reply above it awaits the factory.'
+                    format: int64
+                    type: integer
+                  reviewedRevision:
+                    description: ReviewedRevision is the revision the last round reviewed;
+                      the next round's review delta starts there.
+                    type: string
+                  seenCommentId:
+                    description: SeenCommentID is the newest thread comment id a round
+                      has taken (high-water mark), so a reply starts one round.
+                    format: int64
+                    type: integer
+                type: object
+              round:
+                description: round is a monotonic counter incremented on every stage
+                  (re-)entry; part of idempotency keys.
+                format: int32
+                type: integer
+              stage:
+                description: stage is the current workflow stage.
+                type: string
+              startStep:
+                description: |-
+                  startStep is the step the current stage visit starts at after a step restart (ADR-0138): the stage's earlier
+                  steps reuse their latest live runs. Cleared on every other stage entry.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
