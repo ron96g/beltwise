@@ -140,6 +140,7 @@ func main() {
 	var nodePath string
 	var workspacesRoot string
 	var githubAPI string
+	var followUpWorkflow string
 	var gitlabAPI string
 	var envFile string
 	var syncInterval time.Duration
@@ -228,6 +229,8 @@ func main() {
 		"A dotenv file whose FACTORY_SECRET_<NAME>_<KEY> entries back the local-dev secret fallback (e.g. --env-file=.env); "+
 			"empty (the default) reads none, so a stray file in an image never supplies a secret. It never overrides the "+
 			"real process environment (ADR-0132 §3).")
+	flag.StringVar(&followUpWorkflow, "follow-up-workflow", ui.DefaultFollowUpWorkflow,
+		"The workflow a follow-up item uses when the human picks none (ADR-0221).")
 	flag.StringVar(&githubAPI, "github-api", envOr("FACTORY_GITHUB_API", source.DefaultGitHubAPI),
 		"Base URL of the GitHub REST API the github connector calls.")
 	flag.StringVar(&gitlabAPI, "gitlab-api", envOr("FACTORY_GITLAB_API", source.DefaultGitLabAPI),
@@ -418,6 +421,9 @@ func main() {
 		os.Exit(1)
 	}
 	secrets := secret.Chain{Primary: &secret.K8sResolver{Reader: mgr.GetAPIReader()}, Fallback: envSecrets}
+	// Forge credentials (ADR-0222): a static secret, or a GitHub App installation token minted and cached per
+	// installation. Model provider keys stay static secrets.
+	forgeTokens := newForgeTokens(githubAPI, secrets)
 
 	// The durable record of every observed and reported interaction (rule 14, ADR-0145), chosen from the store registry.
 	recorder, err := transcript.Open(transcriptStore, transcript.Config{Namespace: namespace, Path: transcriptDB})
@@ -532,7 +538,7 @@ func main() {
 	// registered per type. The syncer maps a source's items to WorkItems (the anti-corruption layer). They are built here
 	// so the UI's on-demand sync route (ADR-0131) and the outbox handlers below share one resolver and registry.
 	sourceResolver := &source.K8sResolver{Client: mgr.GetClient(), Namespace: namespace}
-	connectors := newConnectorRegistry(githubAPI, gitlabAPI, secrets)
+	connectors := newConnectorRegistry(githubAPI, gitlabAPI, forgeTokens)
 
 	// The UI API binds to its own listener (ADR-0105 §1), separate from the runtime-facing services. Its console routes
 	// are read-only and its chat surface can only create a chat session/ask — never approve, decide or publish (rule 8,
@@ -584,7 +590,14 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "discussion")
 		os.Exit(1)
 	}
+	repoHosts := source.NewRepositoryHosts(&repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace})
+	repoHosts.Register("github", source.GitHubHost{APIBase: githubAPI})
+	repoHosts.Register("gitlab-mr", source.GitLabHost{APIBase: gitlabAPI})
+	// An item's base resolves through its repository's host type (ADR-0168).
+	bases := source.Bases{Hosts: repoHosts, Resolvers: connectors}
 	go serveUI(setupLog, uiAddr, &ui.Handler{
+		Bases:      bases,
+		FollowUps:  &ui.FollowUps{Client: mgr.GetClient(), Bases: bases},
 		StaleAfter: staleAfter,
 		Restart:    restarter,
 		Feedback: &feedback.Submitter{Client: mgr.GetClient(), Decider: gates, Restarter: restarter,
@@ -625,9 +638,6 @@ func main() {
 	}
 
 	// A manual item's pull request opens on its repository's own remote (ADR-0161 §8): one host per hosting type.
-	repoHosts := source.NewRepositoryHosts(&repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace})
-	repoHosts.Register("github", source.GitHubHost{APIBase: githubAPI})
-	repoHosts.Register("gitlab-mr", source.GitLabHost{APIBase: gitlabAPI})
 	if err := (&controller.AgentRunReconciler{
 		Client:          mgr.GetClient(),
 		Scheme:          mgr.GetScheme(),
@@ -646,7 +656,7 @@ func main() {
 		ModelPool:       modelPool,
 		ModelSelector:   modelselect.FirstFit{},
 		Events:          mgr.GetEventRecorderFor("agentrun-controller"),
-		Produced:        controller.ProducedInputs{Transcripts: recorder, Sources: sourceResolver, PRContexts: connectors, Hosts: repoHosts, Comparers: connectors},
+		Produced:        controller.ProducedInputs{Transcripts: recorder, Sources: sourceResolver, PRContexts: connectors, Hosts: repoHosts, Comparers: connectors, BaseLogs: connectors},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentrun")
 		os.Exit(1)
@@ -659,7 +669,7 @@ func main() {
 	// A publish pushes the item's candidate to its pull request branch and opens the pull request once (ADR-0161).
 	handlers.Register(&source.PullRequestHandler{Sources: sourceResolver, Connectors: connectors, Hosts: repoHosts,
 		Items:    source.K8sItemRepositories{Client: mgr.GetClient()},
-		Branches: &workspace.BranchPusher{MirrorRoot: ingestRoot, Repositories: &repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace}, Secrets: secrets}})
+		Branches: &workspace.BranchPusher{MirrorRoot: ingestRoot, Repositories: &repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace}, Tokens: forgeTokens}})
 	handlers.Register(&source.PRReplyHandler{Sources: sourceResolver, Connectors: connectors, Hosts: repoHosts})
 	handlers.Register(&source.IssueHandler{Sources: sourceResolver, Connectors: connectors})
 	handlers.Register(&source.ReviewHandler{Sources: sourceResolver, Connectors: connectors})
@@ -734,7 +744,7 @@ func main() {
 		Resolver: &repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace},
 		// The preparer forks from a local path or clones a remote (ADR-0120); a private remote's token is resolved from
 		// its git.secretRef at clone time, never stored (rule 16).
-		Preparer: &workspace.GitPreparer{Root: workspacesRoot, Secrets: secrets},
+		Preparer: &workspace.GitPreparer{Root: workspacesRoot, Tokens: forgeTokens},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "workspace")
 		os.Exit(1)

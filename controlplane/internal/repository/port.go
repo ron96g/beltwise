@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/ron96g/beltwise/controlplane/internal/secret"
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 )
 
 // Check is one named command a repository declares under `spec.checks`, run by the automated gate (ADR-0103).
@@ -35,9 +35,9 @@ type Repository struct {
 	// GitURL is the upstream URL (Repository.spec.git.url). When a local path is absent the workspace preparer clones
 	// it (ADR-0102 §6, ADR-0120).
 	GitURL string
-	// GitSecretRef selects the Secret key holding the git token (Repository.spec.git.secretRef, namespace = the
-	// Repository's); zero for a public remote. The value is resolved at clone time and never stored (rule 16).
-	GitSecretRef secret.Ref
+	// GitCredential is the git credential (Repository.spec.git.secretRef or .auth, namespace = the Repository's); zero
+	// for a public remote. The token is resolved (or minted) at clone/push time and never stored (rule 16, ADR-0222).
+	GitCredential credential.Ref
 	// DefaultBranch is the upstream default branch (Repository.spec.git.defaultBranch).
 	DefaultBranch string
 	// BaseRef is the ref a workspace is based on (Repository.spec.workspace.baseRef).

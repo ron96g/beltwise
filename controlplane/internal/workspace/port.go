@@ -8,8 +8,7 @@ package workspace
 import (
 	"context"
 
-	"github.com/ron96g/beltwise/controlplane/internal/secret"
-
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
 )
 
@@ -42,8 +41,8 @@ type Preparer interface {
 	Remove(ctx context.Context, path string) error
 }
 
-// SecretResolver resolves a secretRef to its value (values never enter a resource; rule 16). It is deliberately
-// narrow (ISP, rule 1): the preparer needs only to resolve a repository's git token when cloning a private remote.
-type SecretResolver interface {
-	Secret(ctx context.Context, ref secret.Ref) (string, error)
+// Tokens resolves a repository's git credential to its token (never entering a resource; rule 16). It is deliberately
+// narrow (ISP, rule 1): the preparer needs only a private remote's token, static or minted (ADR-0222).
+type Tokens interface {
+	Token(ctx context.Context, ref credential.Ref) (string, error)
 }

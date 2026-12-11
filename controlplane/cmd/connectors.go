@@ -1,13 +1,20 @@
 package main
 
-import "github.com/ron96g/beltwise/controlplane/internal/source"
+import (
+	"net/http"
+	"time"
+
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
+	"github.com/ron96g/beltwise/controlplane/internal/secret"
+	"github.com/ron96g/beltwise/controlplane/internal/source"
+)
 
 // newConnectorRegistry registers a connector for every source type the factory supports (ADR-0104). It is a function,
 // not inline wiring, so a test can prove every authored Source type has a fetcher (a missing registration is otherwise
 // only visible as a failing sync at runtime).
-func newConnectorRegistry(githubAPI, gitlabAPI string, secrets source.SecretResolver) *source.Registry {
+func newConnectorRegistry(githubAPI, gitlabAPI string, tokens *credential.Registry) *source.Registry {
 	connectors := source.NewRegistry()
-	github := &source.GitHub{BaseURL: githubAPI, Secrets: secrets}
+	github := &source.GitHub{BaseURL: githubAPI, Tokens: tokens, Identities: tokens}
 	connectors.Register("github", github, github)
 	connectors.RegisterPullRequests("github", github)
 	// A later publish rewrites the pull request's description (ADR-0166).
@@ -34,7 +41,7 @@ func newConnectorRegistry(githubAPI, gitlabAPI string, secrets source.SecretReso
 	// GitLab (ADR-0163 F2). `gitlab` reads issues and writes back notes; it registers no merge request publisher, since
 	// GitLab numbers issues and merge requests separately: an issue item's merge request opens through the `gitlab-mr`
 	// repository host. `gitlab-mr` serves every merge-request capability.
-	gl := &source.GitLab{BaseURL: gitlabAPI, Secrets: secrets}
+	gl := &source.GitLab{BaseURL: gitlabAPI, Tokens: tokens}
 	glIssues := source.GitLabIssues{GitLab: gl}
 	connectors.Register("gitlab", glIssues, glIssues)
 	connectors.RegisterIssues("gitlab", glIssues)
@@ -49,5 +56,22 @@ func newConnectorRegistry(githubAPI, gitlabAPI string, secrets source.SecretReso
 	connectors.RegisterReviewReplies("gitlab-mr", glMRs)
 	connectors.RegisterThreadAcknowledger("gitlab-mr", glMRs)
 	connectors.RegisterRevisionComparer("gitlab-mr", glMRs)
+	// An item's base (ADR-0168) resolves through its repository's host type: `github` and `gitlab-mr`.
+	connectors.RegisterBaseResolver("github", githubPRs)
+	connectors.RegisterBaseLog("github", githubPRs)
+	connectors.RegisterBaseResolver("gitlab-mr", glMRs)
+	connectors.RegisterBaseLog("gitlab-mr", glMRs)
+	// The types whose items are change requests, so a follow-up can be created from them (ADR-0221).
+	connectors.RegisterChangeRequestSource("github-pr")
+	connectors.RegisterChangeRequestSource("gitlab-mr")
 	return connectors
+}
+
+// newForgeTokens registers a credential provider for every forge credential type (ADR-0222).
+func newForgeTokens(githubAPI string, secrets secret.Resolver) *credential.Registry {
+	tokens := credential.NewRegistry()
+	tokens.Register(credential.TypeStatic, credential.Static{Secrets: secrets})
+	tokens.Register(credential.TypeGitHubApp, &credential.GitHubApp{Secrets: secrets, BaseURL: githubAPI,
+		Client: &http.Client{Timeout: 30 * time.Second}})
+	return tokens
 }

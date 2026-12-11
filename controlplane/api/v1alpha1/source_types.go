@@ -49,6 +49,7 @@ type SourceSpec struct {
 
 // SourceConnection is where a source's items live and how to authenticate. The settings differ per registered
 // connector, so the field is preserved-open (ADR-0115 §3); the common fields are typed.
+// +kubebuilder:validation:XValidation:rule="!(has(self.secretRef) && has(self.auth))",message="secretRef and auth are mutually exclusive"
 type SourceConnection struct {
 	// URL is the API base URL (e.g. a Jira instance).
 	// +optional
@@ -59,6 +60,9 @@ type SourceConnection struct {
 	// SecretRef selects the Secret key holding the connector's token.
 	// +optional
 	SecretRef *SecretKeySelector `json:"secretRef,omitempty"`
+	// Auth is a minted credential (a GitHub App), exclusive with secretRef (ADR-0222).
+	// +optional
+	Auth *ForgeAuth `json:"auth,omitempty"`
 	// Deployment is the deployment shape of a hosted connector (e.g. Jira cloud vs datacenter).
 	// +optional
 	Deployment string `json:"deployment,omitempty"`

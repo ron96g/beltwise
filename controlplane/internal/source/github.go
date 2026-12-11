@@ -13,9 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/forge"
 	"github.com/ron96g/beltwise/controlplane/internal/outbox"
 	"github.com/ron96g/beltwise/controlplane/internal/redact"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // DefaultGitHubAPI is the GitHub REST base URL.
@@ -31,8 +33,10 @@ type GitHub struct {
 	BaseURL string
 	// Client is the HTTP client; nil means http.DefaultClient.
 	Client *http.Client
-	// Secrets resolves the token from the source's secretRef.
-	Secrets SecretResolver
+	// Tokens resolves the token from the source's credential (static or a GitHub App, ADR-0222).
+	Tokens Tokens
+	// Identities names the login a credential acts as (the own-pull-request check); nil falls back to GET /user.
+	Identities credential.Identities
 }
 
 func (g *GitHub) baseURL() string {
@@ -50,10 +54,16 @@ func (g *GitHub) client() *http.Client {
 }
 
 func (g *GitHub) token(ctx context.Context, src Source) (string, error) {
-	if src.Connection.SecretRef.IsZero() || g.Secrets == nil {
+	if src.Connection.Credential.IsZero() || g.Tokens == nil {
 		return "", nil
 	}
-	return g.Secrets.Secret(ctx, src.Connection.SecretRef)
+	return g.Tokens.Token(ctx, g.credential(src))
+}
+
+// credential is the source's credential aimed at this connector's API and repository (an App discovers its
+// installation from them).
+func (g *GitHub) credential(src Source) credential.Ref {
+	return src.Connection.Credential.For(g.baseURL(), src.Connection.Repo)
 }
 
 // Fetch reads the source repository's open issues, filtered by the source's labels, skipping pull requests.
@@ -134,7 +144,7 @@ func (g *GitHub) getAPI(ctx context.Context, src Source, path string, out any) e
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(res.Body, 300))
-		return fmt.Errorf("github fetch %s: %s", src.Connection.Repo, strings.TrimSpace(string(body)))
+		return &StatusError{Status: res.StatusCode, msg: fmt.Sprintf("github fetch %s: %s", src.Connection.Repo, strings.TrimSpace(string(body)))}
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxForgeResponse)).Decode(out); err != nil {
 		return fmt.Errorf("decode github %s: %w", strings.SplitN(path, "?", 2)[0], err)
@@ -328,7 +338,16 @@ func (g *GitHub) authoredByTokenUser(ctx context.Context, src Source, externalID
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if g.getAPI(ctx, src, "user", &me) != nil || me.Login == "" {
+	if g.Identities != nil && !src.Connection.Credential.IsZero() {
+		login, err := g.Identities.Identity(ctx, g.credential(src))
+		switch {
+		case err == nil:
+			me.Login = login
+		case !errors.Is(err, credential.ErrUnknownIdentity):
+			logf.FromContext(ctx).Info("credential identity unavailable; falling back to GET /user", "source", src.Name, "error", redact.String(err.Error()))
+		}
+	}
+	if me.Login == "" && (g.getAPI(ctx, src, "user", &me) != nil || me.Login == "") {
 		return false
 	}
 	if g.getJSON(ctx, src, "pulls/"+url.PathEscape(externalID), &pr) != nil {
@@ -373,9 +392,14 @@ type StatusError struct {
 	repo   string
 	// forge names the refusing forge in the message; empty means GitHub.
 	forgeName string
+	// msg, when set, is the whole message (a failed read keeps its historical wording).
+	msg string
 }
 
 func (e *StatusError) Error() string {
+	if e.msg != "" {
+		return e.msg
+	}
 	name := e.forgeName
 	if name == "" {
 		name = "GitHub"
@@ -386,7 +410,7 @@ func (e *StatusError) Error() string {
 // maxRefusalRaw bounds the raw response a refusal keeps.
 const maxRefusalRaw = 4 << 10
 
-// statusOf is the HTTP status of a refused write, or 0.
+// statusOf is the HTTP status of a refused write or a failed read, or 0.
 func statusOf(err error) int {
 	var se *StatusError
 	if errors.As(err, &se) {

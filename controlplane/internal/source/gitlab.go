@@ -29,8 +29,8 @@ type GitLab struct {
 	BaseURL string
 	// Client is the HTTP client; nil means http.DefaultClient.
 	Client *http.Client
-	// Secrets resolves the token from the source's secretRef.
-	Secrets SecretResolver
+	// Tokens resolves the token from the source's static secretRef; GitLab has no minted credential type (ADR-0222).
+	Tokens Tokens
 }
 
 // apiBase is the API root for src: its connection.url when set, normalized to end in /api/v4.
@@ -76,8 +76,12 @@ func (g *GitLab) projectURL(src Source, path string) (string, error) {
 // the response headers. A non-2xx status is a *StatusError, permanent unless retrying can help (gitlabPermanent).
 func (g *GitLab) do(ctx context.Context, src Source, method, rawURL, what string, payload any) ([]byte, http.Header, error) {
 	var token string
-	if !src.Connection.SecretRef.IsZero() && g.Secrets != nil {
-		t, err := g.Secrets.Secret(ctx, src.Connection.SecretRef)
+	if t := src.Connection.Credential.Type; t != "" {
+		// A minted credential is GitHub-specific: never mint a GitHub token for a GitLab call.
+		return nil, nil, outbox.Permanent(fmt.Errorf("source %q: credential type %q is not supported for GitLab; use secretRef", src.Name, t))
+	}
+	if !src.Connection.Credential.IsZero() && g.Tokens != nil {
+		t, err := g.Tokens.Token(ctx, src.Connection.Credential)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -337,7 +341,7 @@ func (g GitLabHost) Target(repo repository.Repository) (Source, bool) {
 		}
 	}
 	return Source{Name: "repository/" + repo.Name,
-		Connection: Connection{URL: gitlabAPIBase(base), Repo: project, SecretRef: repo.GitSecretRef}}, true
+		Connection: Connection{URL: gitlabAPIBase(base), Repo: project, Credential: repo.GitCredential}}, true
 }
 
 func stripPort(host string) string {

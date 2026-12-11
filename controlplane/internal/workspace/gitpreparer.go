@@ -23,9 +23,9 @@ import (
 type GitPreparer struct {
 	// Root is the directory materialized workspaces live under.
 	Root string
-	// Secrets resolves a private remote's git token from `git.secretRef` (rule 16). Required only to clone a private
-	// remote; a local path or a public remote needs none.
-	Secrets SecretResolver
+	// Tokens resolves (or mints) a private remote's git token from `git.secretRef` or `git.auth` (rule 16, ADR-0222).
+	// Required only to clone a private remote; a local path or a public remote needs none.
+	Tokens Tokens
 }
 
 // Prepare materializes the pinned commit and returns the path and the pinned/base/head commits. It is idempotent: a
@@ -218,19 +218,19 @@ func (p *GitPreparer) dir(req Request) string {
 // or git's own output (rule 16). A public remote (no secretRef) needs none. Git invokes a `!`-prefixed helper through
 // its own shell — that is git's documented credential mechanism, not the factory executing workload code.
 func (p *GitPreparer) credentialEnv(ctx context.Context, repo repository.Repository) ([]string, error) {
-	return CredentialEnv(ctx, p.Secrets, repo)
+	return CredentialEnv(ctx, p.Tokens, repo)
 }
 
 // CredentialEnv is the git credential environment for a repository's remote (see credentialEnv); shared by the clone and
 // the branch push (ADR-0161).
-func CredentialEnv(ctx context.Context, secrets SecretResolver, repo repository.Repository) ([]string, error) {
-	if repo.GitSecretRef.IsZero() {
+func CredentialEnv(ctx context.Context, tokens Tokens, repo repository.Repository) ([]string, error) {
+	if repo.GitCredential.IsZero() {
 		return nil, nil
 	}
-	if secrets == nil {
-		return nil, fmt.Errorf("repository %q needs secret %s for its git remote but no secret resolver is configured", repo.Name, repo.GitSecretRef)
+	if tokens == nil {
+		return nil, fmt.Errorf("repository %q needs credential %s for its git remote but no credential resolver is configured", repo.Name, repo.GitCredential)
 	}
-	token, err := secrets.Secret(ctx, repo.GitSecretRef)
+	token, err := tokens.Token(ctx, repo.GitCredential)
 	if err != nil {
 		return nil, fmt.Errorf("resolve git token for repository %q: %w", repo.Name, err)
 	}

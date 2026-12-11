@@ -58,6 +58,10 @@ func summariseItem(item *factoryv1.WorkItem) ItemSummary {
 		Revision:    item.Spec.Revision,
 		Upstream:    item.Spec.Upstream,
 		PullRequest: item.Status.PullRequest,
+		Base:        item.Spec.Base,
+	}
+	if o := item.Spec.Origin; o != nil {
+		s.Origin = &RefSummary{Name: o.WorkItemRef.Name}
 	}
 	if up := item.Spec.Upstream; up != nil && up.Revision != "" && up.Revision != item.Spec.Revision {
 		s.Outdated = true

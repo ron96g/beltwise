@@ -39,6 +39,50 @@ spec:
           spec:
             description: spec defines the desired state of WorkItem
             properties:
+              base:
+                description: |-
+                  Base is what the item starts from (ADR-0168): resolved to a commit when the item is created and pinned as
+                  Revision. Immutable.
+                properties:
+                  branch:
+                    description: Branch is the branch name.
+                    maxLength: 255
+                    minLength: 1
+                    type: string
+                  commit:
+                    description: Commit is the commit SHA.
+                    pattern: ^[0-9a-fA-F]{7,64}$
+                    type: string
+                  kind:
+                    description: Kind is pullRequest, branch or commit.
+                    enum:
+                    - pullRequest
+                    - branch
+                    - commit
+                    type: string
+                  pullRequest:
+                    description: PullRequest is the change request's number (a pull
+                      request or merge request).
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  repository:
+                    description: Repository is the repositoryRefs entry the base belongs
+                      to; other repositories keep their default base.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - kind
+                - repository
+                type: object
+                x-kubernetes-validations:
+                - message: base.pullRequest is required for kind pullRequest
+                  rule: self.kind != 'pullRequest' || has(self.pullRequest)
+                - message: base.branch is required for kind branch
+                  rule: self.kind != 'branch' || has(self.branch)
+                - message: base.commit is required for kind commit
+                  rule: self.kind != 'commit' || has(self.commit)
               context:
                 description: Additional team context (Markdown), written by humans
                   only.
@@ -60,6 +104,31 @@ spec:
                 required:
                 - id
                 type: object
+              origin:
+                description: Origin is the item this one was created from as a follow-up
+                  (ADR-0221). Immutable, provenance only.
+                properties:
+                  workItemRef:
+                    description: WorkItemRef is the origin item, in the same namespace
+                      (a namespace is refused).
+                    properties:
+                      name:
+                        description: Name of the referenced resource.
+                        type: string
+                      namespace:
+                        description: Namespace; defaults to the referring object's
+                          namespace.
+                        type: string
+                    required:
+                    - name
+                    type: object
+                    x-kubernetes-validations:
+                    - message: spec.origin.workItemRef is in the item's namespace;
+                        namespace is not allowed
+                      rule: '!has(self.namespace)'
+                required:
+                - workItemRef
+                type: object
               repositoryRefs:
                 description: Repositories the item works on.
                 items:
@@ -75,6 +144,7 @@ spec:
                   required:
                   - name
                   type: object
+                maxItems: 32
                 type: array
               restart:
                 description: |-
@@ -164,6 +234,19 @@ spec:
             - sourceRef
             - title
             type: object
+            x-kubernetes-validations:
+            - message: spec.base is immutable
+              rule: has(self.base) == has(oldSelf.base) && (!has(self.base) || self.base
+                == oldSelf.base)
+            - message: spec.origin is immutable
+              rule: has(self.origin) == has(oldSelf.origin) && (!has(self.origin)
+                || self.origin == oldSelf.origin)
+            - message: spec.base.repository must be one of spec.repositoryRefs
+              rule: '!has(self.base) || (has(self.repositoryRefs) && self.repositoryRefs.exists(r,
+                r.name == self.base.repository))'
+            - message: spec.base requires spec.revision (the commit it resolved to)
+              rule: '!has(self.base) || (has(self.revision) && size(self.revision)
+                > 0)'
           status:
             description: status defines the observed state of WorkItem
             properties:

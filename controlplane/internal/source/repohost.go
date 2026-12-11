@@ -106,7 +106,7 @@ func (g GitHubHost) Target(repo repository.Repository) (Source, bool) {
 		return Source{}, false
 	}
 	return Source{Name: "repository/" + repo.Name,
-		Connection: Connection{Repo: parts[0] + "/" + parts[1], SecretRef: repo.GitSecretRef}}, true
+		Connection: Connection{Repo: parts[0] + "/" + parts[1], Credential: repo.GitCredential}}, true
 }
 
 func (g GitHubHost) webHost() string {

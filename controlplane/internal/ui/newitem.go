@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -14,6 +16,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/forge"
+	"github.com/ron96g/beltwise/controlplane/internal/redact"
 )
 
 // The console's New item write path (ADR-0130 §3): the options a human picks from and the spec-only create. It lives on
@@ -45,7 +49,7 @@ type NewItemOptions struct {
 // newItemOptions returns what a human can pick when creating an item (ADR-0130 §3).
 func (h *Handler) newItemOptions(w http.ResponseWriter, r *http.Request) {
 	ns := h.namespace(r)
-	workflows, err := h.offeredWorkflows(r.Context(), ns)
+	workflows, err := offeredWorkflows(r.Context(), h.Client, ns)
 	if err != nil {
 		internalError(w, r, err)
 		return
@@ -78,9 +82,9 @@ func (h *Handler) newItemOptions(w http.ResponseWriter, r *http.Request) {
 
 // offeredWorkflows lists the workflow names a human may start an item with: every Workflow except one labelled internal
 // (a sub-workflow), sorted by name for a stable form (ADR-0130 §3).
-func (h *Handler) offeredWorkflows(ctx context.Context, ns string) ([]string, error) {
+func offeredWorkflows(ctx context.Context, c client.Reader, ns string) ([]string, error) {
 	var workflows factoryv1.WorkflowList
-	if err := h.Client.List(ctx, &workflows, client.InNamespace(ns)); err != nil {
+	if err := c.List(ctx, &workflows, client.InNamespace(ns)); err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, len(workflows.Items))
@@ -96,80 +100,200 @@ func (h *Handler) offeredWorkflows(ctx context.Context, ns string) ([]string, er
 }
 
 // createWorkItem creates a WorkItem spec only (ADR-0130 §3). It validates the title, the workflow and the repositories,
-// and answers 400 with a message on bad input. It never writes status and never moves an item (rules 5/8).
+// resolves an optional base to the commit it pins (ADR-0168), and answers 400 with a message on bad input. It never
+// writes status and never moves an item (rules 5/8).
 func (h *Handler) createWorkItem(w http.ResponseWriter, r *http.Request) {
-	ns := h.namespace(r)
 	var body struct {
-		Title          string   `json:"title"`
-		Description    string   `json:"description"`
-		Context        string   `json:"context"`
-		WorkflowRef    string   `json:"workflowRef"`
-		RepositoryRefs []string `json:"repositoryRefs"`
-		Revision       string   `json:"revision"`
+		Title          string                  `json:"title"`
+		Description    string                  `json:"description"`
+		Context        string                  `json:"context"`
+		WorkflowRef    string                  `json:"workflowRef"`
+		RepositoryRefs []string                `json:"repositoryRefs"`
+		Revision       string                  `json:"revision"`
+		Base           *factoryv1.WorkItemBase `json:"base"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(body.Title) == "" {
-		http.Error(w, "a title is required", http.StatusBadRequest)
-		return
-	}
-	offered, err := h.offeredWorkflows(r.Context(), ns)
-	if err != nil {
+	item, err := h.items().create(r.Context(), h.namespace(r), newItem{
+		Title: body.Title, Description: body.Description, Context: body.Context, Workflow: body.WorkflowRef,
+		Repositories: body.RepositoryRefs, Revision: body.Revision, Base: body.Base,
+	})
+	writeCreated(w, r, item, err)
+}
+
+// writeCreated answers a create with 201 and the item's summary, or the error's status and message.
+func writeCreated(w http.ResponseWriter, r *http.Request, item *factoryv1.WorkItem, err error) {
+	var he *httpError
+	switch {
+	case errors.As(err, &he):
+		http.Error(w, he.msg, he.status)
+	case err != nil:
 		internalError(w, r, err)
-		return
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(summariseItem(item))
 	}
-	if body.WorkflowRef != "" && !containsString(offered, body.WorkflowRef) {
-		http.Error(w, fmt.Sprintf("workflow %q can't be used for a new item", body.WorkflowRef), http.StatusBadRequest)
-		return
+}
+
+// httpError is a create refused with a status and a readable message.
+type httpError struct {
+	status int
+	msg    string
+}
+
+func (e *httpError) Error() string { return e.msg }
+
+func badRequest(format string, args ...any) error {
+	return &httpError{status: http.StatusBadRequest, msg: fmt.Sprintf(format, args...)}
+}
+
+// BaseResolver resolves a new item's base on one of its repositories to the commit to pin (ADR-0168 §1). It is the
+// narrow behaviour the create routes need (ISP); source.Bases satisfies it. A *forge.BaseRefusal refuses the base.
+type BaseResolver interface {
+	Resolve(ctx context.Context, repo string, base factoryv1.WorkItemBase) (forge.ResolvedBase, error)
+}
+
+// newItem is what a human asks to create.
+type newItem struct {
+	Title, Description, Context, Workflow, Revision string
+	Repositories                                    []string
+	Base                                            *factoryv1.WorkItemBase
+	// Origin is the item a follow-up is created from (ADR-0221): recorded in spec.origin and the origin-uid label.
+	Origin *factoryv1.WorkItem
+}
+
+// itemFactory validates and creates a manual WorkItem, spec only. The New item and the follow-up routes share it.
+type itemFactory struct {
+	Client client.Client
+	Bases  BaseResolver
+}
+
+func (h *Handler) items() itemFactory { return itemFactory{Client: h.Client, Bases: h.Bases} }
+
+func (f itemFactory) create(ctx context.Context, ns string, in newItem) (*factoryv1.WorkItem, error) {
+	if strings.TrimSpace(in.Title) == "" {
+		return nil, badRequest("a title is required")
 	}
-	for _, name := range body.RepositoryRefs {
+	offered, err := offeredWorkflows(ctx, f.Client, ns)
+	if err != nil {
+		return nil, err
+	}
+	if in.Workflow != "" && !containsString(offered, in.Workflow) {
+		return nil, badRequest("workflow %q can't be used for a new item", in.Workflow)
+	}
+	for _, name := range in.Repositories {
 		var repo factoryv1.Repository
-		if err := h.Client.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: name}, &repo); err != nil {
+		if err := f.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &repo); err != nil {
 			if apierrors.IsNotFound(err) {
-				http.Error(w, fmt.Sprintf("repository %q not found", name), http.StatusBadRequest)
-				return
+				return nil, badRequest("repository %q not found", name)
 			}
-			internalError(w, r, err)
-			return
+			return nil, err
 		}
 	}
-
 	item := &factoryv1.WorkItem{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns},
 		Spec: factoryv1.WorkItemSpec{
-			Title:       strings.TrimSpace(body.Title),
-			Description: strings.TrimSpace(body.Description),
-			Context:     strings.TrimSpace(body.Context),
+			Title:       strings.TrimSpace(in.Title),
+			Description: strings.TrimSpace(in.Description),
+			Context:     strings.TrimSpace(in.Context),
 			SourceRef:   factoryv1.LocalRef{Name: "manual"},
-			Revision:    strings.TrimSpace(body.Revision),
+			Revision:    strings.TrimSpace(in.Revision),
 		},
 	}
-	if body.WorkflowRef != "" {
-		item.Spec.WorkflowRef = &factoryv1.LocalRef{Name: body.WorkflowRef}
+	if in.Workflow != "" {
+		item.Spec.WorkflowRef = &factoryv1.LocalRef{Name: in.Workflow}
 	}
-	for _, name := range body.RepositoryRefs {
+	for _, name := range in.Repositories {
 		item.Spec.RepositoryRefs = append(item.Spec.RepositoryRefs, factoryv1.LocalRef{Name: name})
 	}
-	name, err := h.newItemName(r.Context(), ns, body.Title)
+	if in.Base != nil && strings.TrimSpace(in.Revision) != "" {
+		return nil, badRequest("send either a revision or a base, not both: a base is pinned at the commit it resolves to")
+	}
+	if in.Base != nil {
+		// The base is resolved before anything is created: a refused base creates nothing (ADR-0168 §1).
+		base := *in.Base
+		base.Branch, base.Commit = strings.TrimSpace(base.Branch), strings.TrimSpace(base.Commit)
+		resolved, err := f.resolveBase(ctx, in.Repositories, base)
+		if err != nil {
+			return nil, err
+		}
+		item.Spec.Base, item.Spec.Revision = &base, resolved.Commit
+	}
+	if o := in.Origin; o != nil {
+		item.Spec.Origin = &factoryv1.WorkItemOrigin{WorkItemRef: factoryv1.LocalRef{Name: o.Name}}
+		item.Labels = map[string]string{factoryv1.OriginUIDLabel: string(o.UID)}
+	}
+	name, err := newItemName(ctx, f.Client, ns, in.Title)
 	if err != nil {
-		internalError(w, r, err)
-		return
+		return nil, err
 	}
 	item.Name = name
-	if err := h.Client.Create(r.Context(), item); err != nil {
-		internalError(w, r, err)
-		return
+	if err := f.Client.Create(ctx, item); err != nil {
+		if apierrors.IsInvalid(err) {
+			return nil, badRequest("%s", err.Error())
+		}
+		return nil, err
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(summariseItem(item))
+	return item, nil
+}
+
+// resolveBase resolves base on one of the item's repositories: a refused base is a 400 with the forge's reason, an
+// unreachable forge a 502.
+func (f itemFactory) resolveBase(ctx context.Context, repos []string, base factoryv1.WorkItemBase) (forge.ResolvedBase, error) {
+	if !containsString(repos, base.Repository) {
+		return forge.ResolvedBase{}, badRequest("the base's repository %q must be one of the item's repositories", base.Repository)
+	}
+	if f.Bases == nil {
+		return forge.ResolvedBase{}, &httpError{status: http.StatusServiceUnavailable, msg: "resolving a base is not available"}
+	}
+	resolved, err := f.Bases.Resolve(ctx, base.Repository, base)
+	switch {
+	case forge.IsBaseRefusal(err):
+		return resolved, badRequest("%s", err.Error())
+	case err != nil:
+		return resolved, &httpError{status: http.StatusBadGateway, msg: "could not read the base from the forge: " + redact.String(firstLine(err.Error()))}
+	case resolved.Commit == "":
+		return resolved, &httpError{status: http.StatusBadGateway, msg: "the forge returned no commit for the base"}
+	}
+	return resolved, nil
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(s, "\n")
+	return l
+}
+
+// basePreview resolves a base without creating anything, so the New item form validates it live (ADR-0168 §2):
+// `GET /api/v1/base-preview?repository=&kind=&pullRequest=&branch=&commit=` answers the resolved base or 400/502.
+func (h *Handler) basePreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	base := factoryv1.WorkItemBase{Repository: q.Get("repository"), Kind: q.Get("kind"), Branch: strings.TrimSpace(q.Get("branch")), Commit: strings.TrimSpace(q.Get("commit"))}
+	if n := q.Get("pullRequest"); n != "" {
+		v, err := strconv.ParseInt(n, 10, 64)
+		if err != nil {
+			http.Error(w, "pullRequest must be a number", http.StatusBadRequest)
+			return
+		}
+		base.PullRequest = v
+	}
+	resolved, err := h.items().resolveBase(r.Context(), []string{base.Repository}, base)
+	var he *httpError
+	switch {
+	case errors.As(err, &he):
+		http.Error(w, he.msg, he.status)
+	case err != nil:
+		internalError(w, r, err)
+	default:
+		writeJSON(w, resolved)
+	}
 }
 
 // newItemName generates a DNS-safe name from the title plus a short random suffix, retrying on collision, so two items
 // with the same title never clash (ADR-0130 §3).
-func (h *Handler) newItemName(ctx context.Context, ns, title string) (string, error) {
+func newItemName(ctx context.Context, c client.Reader, ns, title string) (string, error) {
 	base := slugify(title)
 	if base == "" {
 		base = "item"
@@ -180,7 +304,7 @@ func (h *Handler) newItemName(ctx context.Context, ns, title string) (string, er
 	for attempt := 0; attempt < 5; attempt++ {
 		name := base + "-" + randSuffix(5)
 		var existing factoryv1.WorkItem
-		err := h.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &existing)
+		err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &existing)
 		if apierrors.IsNotFound(err) {
 			return name, nil
 		}

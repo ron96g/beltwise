@@ -292,6 +292,15 @@ milestones:
   C40:
     title: Ended pods of terminal runs and checks are reaped
     status: done
+  B1:
+    title: An item starts from a PR, a branch or a commit (core)
+    status: done
+  B2:
+    title: Follow-up items from a review
+    status: done
+  C41:
+    title: GitHub App credentials
+    status: done
 
 criteria:
   - id: AC-M1-1
@@ -6329,3 +6338,208 @@ criteria:
     status: verified
     tests:
       - controlplane/test/acceptance/c40_acceptance_test.go
+
+  # B1 — a work item's base (ADR-0168); B2 — follow-up items from a review (ADR-0221)
+  - id: AC-B1-1
+    milestone: B1
+    statement: >-
+      spec.base is typed and validated by the API server: the field matching kind is required, the repository is one of repositoryRefs, spec.revision (the resolved commit) is required with a base, and base can be neither changed, removed nor added after creation.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-2
+    milestone: B1
+    statement: >-
+      POST /api/v1/workitems with a pull request base resolves the open, same-repository pull request through the repository's host type and creates a manual item with spec.base and spec.revision set to the pull request's head.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-3
+    milestone: B1
+    statement: >-
+      An unusable base refuses the creation with a 400 naming the reason and creates nothing: a closed/merged or unknown change request, a fork, a missing branch or commit, a repository outside the item's repositories or on no forge, a malformed base, or a revision sent together with a base.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-4
+    milestone: B1
+    statement: >-
+      A branch base pins the branch's tip and a commit base the full commit on GitHub and GitLab, a GitLab merge request pins its head, and the read-only GET /api/v1/base-preview resolves (or refuses) a base without creating anything.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-5
+    milestone: B1
+    statement: >-
+      An item based on a pull request receives a base-context input carrying the pull request's context (the pr-context shape) at the pinned commit, recorded once per round as the item's artifact.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-6
+    milestone: B1
+    statement: >-
+      An item based on a branch or commit receives a base-context input naming the base and the pinned commit with the commits since the default branch, bounded to the newest MaxBaseCommits and marked truncated.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-7
+    milestone: B1
+    statement: >-
+      An item without a base whose stage declares base-context gets no artifact, no missing-input condition and no forge read.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-8
+    milestone: B1
+    statement: >-
+      The console's New item form builds and validates a Based on choice (default branch / pull request # / branch / commit), previews it through the same-origin base-preview read, and the item header shows 'Based on PR #n' (or branch/commit) with the pinned short SHA.
+    status: verified
+    tests:
+      - ui/test/acceptance/b1-base.test.ts
+  - id: AC-B2-1
+    milestone: B2
+    statement: >-
+      POST /api/v1/workitems/{name}/follow-ups creates an independent manual item based on the change request the origin reviewed (spec.base pullRequest pinned at its head), with spec.origin, the origin-uid label, no owner reference and nothing of the origin's status or source identity; factory-plan by default, a chosen title and workflow honoured.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-2
+    milestone: B2
+    statement: >-
+      The follow-up route refuses and creates nothing for an unknown origin (404), an origin that reviewed no change request (400) or a change request no longer open (400, with the reason); it is POST-only (405) and 503 when unwired.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-3
+    milestone: B2
+    statement: >-
+      The origin's detail lists its follow-ups by the origin-uid label, and a follow-up's detail names its origin and its base with the pinned commit.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-4
+    milestone: B2
+    statement: >-
+      A follow-up's run declaring origin-review receives the origin's newest live review report (never a superseded one) with its type and name, recorded once per round as the follow-up's own artifact.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-5
+    milestone: B2
+    statement: >-
+      An item without an origin gets no origin-review and no missing-input noise; a follow-up whose origin has no live review report gets none, reported as a missing input.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-6
+    milestone: B2
+    statement: >-
+      spec.origin is immutable (it can be neither changed, removed nor added after creation) and names an item in the same namespace (a namespace is refused).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-7
+    milestone: B2
+    statement: >-
+      The console offers Create follow-up on an item that reviewed a change request, posts through exactly the follow-up path of the same-origin proxy (neighbouring paths 404), and the header links a follow-up's origin and an item's follow-ups.
+    status: verified
+    tests:
+      - ui/test/acceptance/b2-follow-ups.test.ts
+  - id: AC-B1-9
+    milestone: B1
+    statement: >-
+      A based item's spec.revision can still be moved (the re-review/re-pin path) while its base is kept, and clearing the revision of a based item is refused.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B1-10
+    milestone: B1
+    statement: >-
+      An item with a base whose forge read fails gets no base-context and the input is reported missing (only an item without a base is silent).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b1_acceptance_test.go
+  - id: AC-B2-8
+    milestone: B2
+    statement: >-
+      Whether an origin reviewed a change request is decided by its Source type's registered change-request capability, never by a numeric external id: items from a GitHub issue source and a GitLab issue source are refused with 400 and nothing is created.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-B2-9
+    milestone: B2
+    statement: >-
+      A multi-repository origin's follow-up is based on the repository hosted at its Source's project (not the first listed), on GitHub and GitLab; several matching repositories are refused as ambiguous with 400.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/b2_acceptance_test.go
+  - id: AC-C41-1
+    milestone: C41
+    statement: >-
+      A Source or Repository with auth.type githubApp (clientId or appId, privateKeySecretRef) syncs, reviews, comments and opens a pull request against a fake GitHub with an installation token minted from the private key; the JWT is RS256-signed with the configured issuer and verifies against the App's public key.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-2
+    milestone: C41
+    statement: >-
+      A minted installation token is cached per installation and reused until 5 minutes before expires_at, then re-minted; concurrent callers trigger exactly one mint; an expired token is never sent.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-3
+    milestone: C41
+    statement: >-
+      Without installationId the installation is discovered with the App JWT from the connection's repository (else the owner's organization); an App not installed there fails with a readable error naming the App and the owner.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-4
+    milestone: C41
+    statement: >-
+      A private repository with Repository.spec.git.auth githubApp is cloned and its factory branch pushed with the minted token through the git credential helper; neither the token nor the private key appears in an argument, the workspace, a log, a resource or the observed transcript.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-5
+    milestone: C41
+    statement: >-
+      The CRDs refuse secretRef together with auth, a githubApp with neither or both of clientId and appId, and a githubApp without privateKeySecretRef; a plain secretRef keeps working unchanged as a static token.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-6
+    milestone: C41
+    statement: >-
+      A mint failure (bad key, revoked installation, GitHub error) surfaces GitHub's message on the sync or the publication; a publication is retried by the outbox as transient, never recorded as delivered.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-7
+    milestone: C41
+    statement: >-
+      With a GitHub App credential, a review on a pull request opened by <slug>[bot] is posted as a comment with the verdict stated (ADR-0165), the identity coming from GET /app, never GET /user.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-8
+    milestone: C41
+    statement: >-
+      The resource browser shows a Source's auth.type and the App identifiers (client ID, installation, the key's Secret name), never the private key, and Secrets are not a browsable kind.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-9
+    milestone: C41
+    statement: >-
+      A Repository's GitHub App credential mints against the API of its git host (github.com → https://api.github.com, any other host → https://<host>/api/v3), not the default --github-api.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go
+  - id: AC-C41-10
+    milestone: C41
+    statement: >-
+      The GitLab connector, including through the GitLab repository host, refuses a non-static credential with a readable, permanent error and contacts no server.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c41_acceptance_test.go

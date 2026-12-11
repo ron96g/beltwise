@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/secret"
 )
 
@@ -25,11 +26,11 @@ func TestGitHubFetchSkipsPullRequestsAndFiltersLabels(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	gh := &GitHub{BaseURL: srv.URL, Secrets: secret.Memory{"github-token/token": "s3cr3t"}}
+	gh := &GitHub{BaseURL: srv.URL, Tokens: credential.NewStatic(secret.Memory{"github-token/token": "s3cr3t"})}
 	src := Source{
 		Name:       "github-issues",
 		Type:       "github",
-		Connection: Connection{Repo: "ron96g/software-factory", SecretRef: secret.Ref{Namespace: "default", Name: "github-token", Key: "token"}},
+		Connection: Connection{Repo: "ron96g/software-factory", Credential: credential.FromSecret(secret.Ref{Namespace: "default", Name: "github-token", Key: "token"})},
 		Sync:       Sync{Labels: []string{"factory"}},
 	}
 
@@ -68,8 +69,8 @@ func TestGitHubPostComment(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	gh := &GitHub{BaseURL: srv.URL, Secrets: secret.Memory{"github-token/token": "s3cr3t"}}
-	src := Source{Name: "github-issues", Type: "github", Connection: Connection{Repo: "ron96g/software-factory", SecretRef: secret.Ref{Namespace: "default", Name: "github-token", Key: "token"}}}
+	gh := &GitHub{BaseURL: srv.URL, Tokens: credential.NewStatic(secret.Memory{"github-token/token": "s3cr3t"})}
+	src := Source{Name: "github-issues", Type: "github", Connection: Connection{Repo: "ron96g/software-factory", Credential: credential.FromSecret(secret.Ref{Namespace: "default", Name: "github-token", Key: "token"})}}
 
 	res, err := gh.PostComment(context.Background(), src, "42", "hello from the factory")
 	if err != nil {

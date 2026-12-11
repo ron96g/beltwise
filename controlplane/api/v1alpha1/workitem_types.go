@@ -42,7 +42,57 @@ type ExternalRef struct {
 	URL string `json:"url,omitempty"`
 }
 
+// OriginUIDLabel carries the UID of a follow-up item's origin item (ADR-0221), so an item's follow-ups list by label.
+const OriginUIDLabel = "factory.ai-dlc.io/origin-uid"
+
+// Base kinds (ADR-0168 §1).
+const (
+	BaseKindPullRequest = "pullRequest"
+	BaseKindBranch      = "branch"
+	BaseKindCommit      = "commit"
+)
+
+// WorkItemBase is what an item starts from (ADR-0168 §1): an open, same-repository pull request, a branch or a commit
+// of one of its repositories. It is resolved to a commit at creation and pinned as spec.revision.
+// +kubebuilder:validation:XValidation:rule="self.kind != 'pullRequest' || has(self.pullRequest)",message="base.pullRequest is required for kind pullRequest"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'branch' || has(self.branch)",message="base.branch is required for kind branch"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'commit' || has(self.commit)",message="base.commit is required for kind commit"
+type WorkItemBase struct {
+	// Repository is the repositoryRefs entry the base belongs to; other repositories keep their default base.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Repository string `json:"repository"`
+	// Kind is pullRequest, branch or commit.
+	// +kubebuilder:validation:Enum=pullRequest;branch;commit
+	Kind string `json:"kind"`
+	// PullRequest is the change request's number (a pull request or merge request).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	PullRequest int64 `json:"pullRequest,omitempty"`
+	// Branch is the branch name.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	Branch string `json:"branch,omitempty"`
+	// Commit is the commit SHA.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[0-9a-fA-F]{7,64}$`
+	Commit string `json:"commit,omitempty"`
+}
+
+// WorkItemOrigin records the item a follow-up was created from (ADR-0221). Provenance only: no ownerReference, no
+// copied status, approvals, source identity or write-back.
+type WorkItemOrigin struct {
+	// WorkItemRef is the origin item, in the same namespace (a namespace is refused).
+	// +kubebuilder:validation:XValidation:rule="!has(self.namespace)",message="spec.origin.workItemRef is in the item's namespace; namespace is not allowed"
+	WorkItemRef LocalRef `json:"workItemRef"`
+}
+
 // WorkItemSpec defines the desired state of WorkItem. Written by humans and sync.
+// +kubebuilder:validation:XValidation:rule="has(self.base) == has(oldSelf.base) && (!has(self.base) || self.base == oldSelf.base)",message="spec.base is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.origin) == has(oldSelf.origin) && (!has(self.origin) || self.origin == oldSelf.origin)",message="spec.origin is immutable"
+// +kubebuilder:validation:XValidation:rule="!has(self.base) || (has(self.repositoryRefs) && self.repositoryRefs.exists(r, r.name == self.base.repository))",message="spec.base.repository must be one of spec.repositoryRefs"
+// +kubebuilder:validation:XValidation:rule="!has(self.base) || (has(self.revision) && size(self.revision) > 0)",message="spec.base requires spec.revision (the commit it resolved to)"
 type WorkItemSpec struct {
 	// Title of the item.
 	Title string `json:"title"`
@@ -62,6 +112,7 @@ type WorkItemSpec struct {
 	WorkflowRef *LocalRef `json:"workflowRef,omitempty"`
 	// Repositories the item works on.
 	// +optional
+	// +kubebuilder:validation:MaxItems=32
 	RepositoryRefs []LocalRef `json:"repositoryRefs,omitempty"`
 	// Revision is the revision the item's runs start from (e.g. a pull request's head); empty means the repository's
 	// pinned base. It pins the per-item Workspace's baseRef, so every run of the item reviews that revision (ADR-0129
@@ -79,6 +130,13 @@ type WorkItemSpec struct {
 	// the engine handles each id exactly once (status.restartHandled).
 	// +optional
 	Restart *RestartRequest `json:"restart,omitempty"`
+	// Base is what the item starts from (ADR-0168): resolved to a commit when the item is created and pinned as
+	// Revision. Immutable.
+	// +optional
+	Base *WorkItemBase `json:"base,omitempty"`
+	// Origin is the item this one was created from as a follow-up (ADR-0221). Immutable, provenance only.
+	// +optional
+	Origin *WorkItemOrigin `json:"origin,omitempty"`
 }
 
 // UpstreamState is what the source last reported for the item (ADR-0141).

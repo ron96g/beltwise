@@ -58,6 +58,15 @@ This directory holds the factory's decisions, in `NNNN-kebab-title.md` form.
   CI, PR title); semantic-release tags `main` and `next` prereleases and builds the versioned images.
 - [ADR-0218](0218-repository-renamed-to-beltwise.md) — the canonical repository, Go module, and active project
   identifiers move to Beltwise, with a fresh Git root and historical ADRs left unchanged.
+- [ADR-0220](0220-structural-projections-of-a-change.md) — (Proposed) structural projections of a change: sandboxed
+  extractor checks on base and candidate, a control-plane comparator, a `structure-diff` artifact shown at the gate.
+- [ADR-0221](0221-follow-up-items-from-a-review.md) — follow-up items from a review: an independent manual item based on
+  the reviewed change request, `spec.origin` provenance, the `origin-review` input.
+- [ADR-0222](0222-github-app-credentials.md) — GitHub App credentials (Accepted): a typed `auth` beside `secretRef`, a
+  credential provider registry minting cached installation tokens from a referenced private key.
+- [ADR-0223](0223-follow-up-delivers-to-the-reviewed-pull-request.md) — a follow-up can deliver to the reviewed pull
+  request (Proposed): a configurable delivery mode (`stacked` default, opt-in `pushToBase`, fast-forward only), the
+  adopted pull request, replies on the reviewed pull request.
 
 ADRs are append-only. To change a decision, add a new ADR that supersedes the old one and set the old one's status to
 `Superseded by ADR-NNNN`. Update `AGENTS.md` (and the milestone table) in the same change.

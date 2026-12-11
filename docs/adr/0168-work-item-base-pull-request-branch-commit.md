@@ -129,3 +129,15 @@ stacked publish and retarget, the base watch and re-pin, console, acceptance tes
 - Items now carry one more pinned input (the base) that can go stale; staleness is visible and re-pinning is a
   deliberate human action.
 - Works for GitLab once F2 registers the same host capabilities (merge requests as bases, stacked MRs).
+
+## Amendment (2026-12-11): B1 split
+
+B1 is implemented in two parts. **B1 core** (done): `spec.base` with CEL (immutable, the field matching `kind`
+required, `repository` in `repositoryRefs`, and — so a CR applied by hand is pinned too — `spec.revision` required with a
+base); resolution at creation through a `BaseResolver` registered per repository host type (`github`, `gitlab-mr`) on
+the New item route, refusing a closed/unknown/fork change request or a missing branch/commit with nothing created; a
+read-only `GET /api/v1/base-preview` for the form's live validation; the `base-context` producer (a change request's
+`pr-context` at the pinned commit; a branch/commit's bounded log from the default branch via a `BaseLogReader`); the
+console's Based on field and header. The base change request's diff stats (§3) are not recorded yet. **B1b**
+(deferred): the stacked pull request and its retarget on merge (§4), the base watch `status.base`, re-pin and the
+outdated banner (§5), and the base's state in the header (§6).

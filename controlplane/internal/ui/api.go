@@ -86,6 +86,10 @@ type Handler struct {
 	ExportLimits export.Limits
 	// Discussions open an item's warm discussion session and send it turns (ADR-0191). Optional; nil → 503.
 	Discussions DiscussionSessions
+	// Bases resolves a new item's base to the commit it pins (ADR-0168). Optional; nil → a base is refused with 503.
+	Bases BaseResolver
+	// FollowUps creates a follow-up of an item (ADR-0221). Optional; nil → the follow-up route is 503.
+	FollowUps FollowUpCreator
 	// Findings appends a confirmed proposal to the item's live review report (ADR-0191 §5). Optional; nil → 503.
 	Findings FindingAmender
 }
@@ -119,6 +123,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// restart request (spec) and never approves, decides or answers a gate (rule 8).
 	if name := restartItem(path); name != "" {
 		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.restart(w, r, name) })
+		return
+	}
+	// The follow-up route (ADR-0221): create an independent item based on the change request this item reviewed.
+	if name := itemAction(path, "follow-ups"); name != "" {
+		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.createFollowUp(w, r, name) })
 		return
 	}
 	// The source-freshness routes (ADR-0141): refresh one item from its source; re-review at the latest revision.
@@ -157,6 +166,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case path == "/api/v1/base-preview":
+		// ADR-0168 §2: resolve a base for the New item form without creating anything (a read).
+		routeMethod(w, r, http.MethodGet, h.basePreview)
+		return
 	case path == "/api/v1/events":
 		routeMethod(w, r, http.MethodGet, h.events)
 		return
@@ -362,6 +375,11 @@ func (h *Handler) buildDetail(r *http.Request, name string) (*ItemDetail, *facto
 		Failures:       []FailureSummary{},
 		ArtifactTypes:  map[string]ArtifactTypeSummary{},
 	}
+	followUps, err := h.followUpsOf(r.Context(), &item)
+	if err != nil {
+		return nil, nil, err
+	}
+	detail.FollowUps = followUps
 	var workflowSpec *factoryv1.Workflow
 	if detail.Item.Outdated {
 		detail.Item.AutoRebase = h.autoRebase(r.Context(), &item)

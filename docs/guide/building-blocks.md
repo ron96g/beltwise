@@ -43,7 +43,8 @@ spec:
 ```
 
 Use a narrowly scoped token. `secretRef` is needed for private cloning or publication, not for every public read-only
-repository. Add setup commands only when the agent or checks need their dependencies installed.
+repository. On GitHub you can use a GitHub App instead of a token: replace `secretRef` with an `auth` block (see
+[Connect and sync a source](how-to/sync-from-a-source.md#or-authenticate-as-a-github-app)). Add setup commands only when the agent or checks need their dependencies installed.
 
 ## Source
 

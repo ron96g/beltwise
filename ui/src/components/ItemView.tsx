@@ -33,6 +33,7 @@ import { FeedbackBar } from "./FeedbackBar";
 import { OutdatedBanner, RefreshFromSource } from "./SourceFreshness";
 import { DiscussButton } from "./DiscussionPanel";
 import { ExportDesignButton } from "./ExportDesignButton";
+import { CreateFollowUpButton, ItemLineage } from "./ItemLineage";
 import { ItemDetail } from "./ItemDetail";
 import { ItemPanels } from "./ItemPanels";
 import { MarkdownView } from "./Markdown";
@@ -155,6 +156,7 @@ export function ItemView({
                 <RefreshFromSource item={item} />
                 <DiscussButton item={item.name} namespace={item.namespace} />
                 <ExportDesignButton item={item.name} namespace={item.namespace} />
+                <CreateFollowUpButton item={item} />
                 <RestartButton
                   item={item.name}
                   stages={detail.workflow?.stages ?? []}
@@ -215,6 +217,7 @@ export function ItemView({
                 : ""}
               <TimeAgo iso={item.createdAt} prefix=" · created " />
             </Text>
+            <ItemLineage item={item} followUps={detail.followUps ?? []} />
             {item.message && !failureSaid ? (
               <Text size="sm" mt={8}>
                 {item.message}

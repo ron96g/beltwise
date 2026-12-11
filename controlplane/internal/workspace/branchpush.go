@@ -19,7 +19,7 @@ type BranchPusher struct {
 	// MirrorRoot is the factory-owned mirror root (the ingest root).
 	MirrorRoot   string
 	Repositories repository.Resolver
-	Secrets      SecretResolver
+	Tokens       Tokens
 }
 
 // PushBranch pushes commit to refs/heads/<branch> of repositoryName's git url.
@@ -44,7 +44,7 @@ func (b *BranchPusher) PushBranch(ctx context.Context, repositoryName, commit, b
 	if err != nil {
 		return err
 	}
-	env, err := CredentialEnv(ctx, b.Secrets, repo)
+	env, err := CredentialEnv(ctx, b.Tokens, repo)
 	if err != nil {
 		return err
 	}

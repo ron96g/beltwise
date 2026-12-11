@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/secret"
 
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
@@ -247,10 +248,10 @@ func TestAC_C5_2_PrivateRemoteTokenIsUsedAndNeverLeaks(t *testing.T) {
 	url, commit := bareRemote(t)
 	const token = "ghp_do-not-leak-this-token"
 	secrets := &recordingSecrets{values: map[string]string{"github-token/token": token}}
-	p := &GitPreparer{Root: t.TempDir(), Secrets: secrets}
+	p := &GitPreparer{Root: t.TempDir(), Tokens: credential.NewStatic(secrets)}
 
 	prepared, err := p.Prepare(context.Background(), Request{
-		Repository: repository.Repository{Name: "private", GitURL: url, DefaultBranch: "main", GitSecretRef: secret.Ref{Namespace: "default", Name: "github-token", Key: "token"}},
+		Repository: repository.Repository{Name: "private", GitURL: url, DefaultBranch: "main", GitCredential: credential.FromSecret(secret.Ref{Namespace: "default", Name: "github-token", Key: "token"})},
 	})
 	if err != nil {
 		t.Fatalf("prepare private remote: %v", err)
@@ -274,7 +275,7 @@ func TestAC_C5_2_PrivateRemoteTokenIsUsedAndNeverLeaks(t *testing.T) {
 	// A clone failure does not leak the token either.
 	_, err = p.Prepare(context.Background(), Request{
 		Repository: repository.Repository{
-			Name: "private-unreachable", GitURL: "https://127.0.0.1:1/repo.git", DefaultBranch: "main", GitSecretRef: secret.Ref{Namespace: "default", Name: "github-token", Key: "token"},
+			Name: "private-unreachable", GitURL: "https://127.0.0.1:1/repo.git", DefaultBranch: "main", GitCredential: credential.FromSecret(secret.Ref{Namespace: "default", Name: "github-token", Key: "token"}),
 		},
 	})
 	if err == nil {

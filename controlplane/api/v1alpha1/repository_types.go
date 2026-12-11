@@ -104,6 +104,7 @@ type RepositoryPullRequestFeedback struct {
 }
 
 // RepositoryGit is the repository's upstream.
+// +kubebuilder:validation:XValidation:rule="!(has(self.secretRef) && has(self.auth))",message="secretRef and auth are mutually exclusive"
 type RepositoryGit struct {
 	// URL is the upstream URL.
 	URL string `json:"url"`
@@ -113,6 +114,9 @@ type RepositoryGit struct {
 	// SecretRef selects the Secret key holding the push token.
 	// +optional
 	SecretRef *SecretKeySelector `json:"secretRef,omitempty"`
+	// Auth is a minted credential (a GitHub App), exclusive with secretRef (ADR-0222).
+	// +optional
+	Auth *ForgeAuth `json:"auth,omitempty"`
 	// Commit configures the publication commit's hooks and message convention (ADR-0092).
 	// +optional
 	Commit *RepositoryCommit `json:"commit,omitempty"`

@@ -116,6 +116,8 @@ type ProducedInputs struct {
 	Hosts *source.RepositoryHosts
 	// Comparers resolves the source type's revision comparison for a review's review-delta input (ADR-0172).
 	Comparers RevisionComparers
+	// BaseLogs reads a branch/commit base's commit log for the base-context input (ADR-0168 §3).
+	BaseLogs BaseLogReaders
 }
 
 // +kubebuilder:rbac:groups=factory.ai-dlc.io,resources=agentruns,verbs=get;list;watch;create;update;patch;delete
@@ -852,6 +854,9 @@ func (r *AgentRunReconciler) resolveInputs(ctx context.Context, run *factoryv1al
 		// A control-plane-produced input is recorded on demand and delivered only as produced now (ADR-0157).
 		if produce, ok := inputProducers[typ]; ok {
 			produced, err := produce(r, ctx, run)
+			if errors.Is(err, errInputNotApplicable) {
+				continue
+			}
 			if err != nil {
 				return nil, nil, nil, err
 			}
