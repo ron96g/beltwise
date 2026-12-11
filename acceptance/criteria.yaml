@@ -5781,6 +5781,17 @@ criteria:
     status: verified
     tests:
       - tools/tests/test_oss.py
+
+  - id: AC-OSS1-8
+    milestone: OSS1
+    statement: >-
+      ./install.sh installs BELTWISE from the published GHCR images without a local build, needs no Go, Node.js, npm,
+      or make, and runs without a prior git clone of the repository; the quickstart's example SandboxProfile names a
+      runner image that actually contains the factory runner.
+    status: verified
+    tests:
+      - tools/tests/test_oss.py
+
   - id: AC-K3-1
     milestone: K3
     statement: >-

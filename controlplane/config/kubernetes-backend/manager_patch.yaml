@@ -22,9 +22,16 @@
 - op: add
   path: /spec/template/spec/containers/0/args/-
   value: --run-namespace=factory-runs
+# RUNNER_IMAGE is indirected through an env var (Kubernetes expands $(VAR) in args) so an overlay can retag it with a
+# strategic-merge patch keyed by env name, without needing the arg's array index (ADR-0219).
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RUNNER_IMAGE
+    value: factory-runner:dev
 - op: add
   path: /spec/template/spec/containers/0/args/-
-  value: --runner-image=factory-runner:dev
+  value: --runner-image=$(RUNNER_IMAGE)
 - op: add
   path: /spec/template/spec/containers/0/args/-
   value: --assert-networkpolicy-enforced

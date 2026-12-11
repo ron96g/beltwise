@@ -52,14 +52,15 @@ reference.
 
 ## Console
 
-The quickstart console runs in the foreground. Restart it with:
+The console runs as a sidecar of the manager, inside the cluster — there is nothing to start or restart separately.
+Open http://127.0.0.1:7890. If it does not answer, check the manager pod:
 
 ```bash
-make -C controlplane kind-console KIND_UP_CLUSTER=beltwise
+kubectl --context kind-beltwise -n controlplane-system get pods
 ```
 
-Then open http://127.0.0.1:3000. The local quickstart is not an authenticated, multi-user deployment; do not expose its
-loopback listeners directly to an untrusted network.
+The local quickstart is not an authenticated, multi-user deployment; do not expose its loopback listeners directly to
+an untrusted network.
 
 ## Still stuck?
 

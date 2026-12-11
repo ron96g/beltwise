@@ -224,11 +224,21 @@ kind-cluster: ## Create the kind cluster KIND_UP_CLUSTER (with the devices gViso
 	./hack/kind/cluster.sh $(KIND_UP_CLUSTER)
 
 .PHONY: kind-up
-kind-up: manifests kustomize ## Bring the whole factory up on the kind cluster KIND_UP_CLUSTER (images, CRDs, manifests, TLS).
+kind-up: manifests kustomize ## Bring the whole factory up on the kind cluster KIND_UP_CLUSTER, built from the checkout (images, CRDs, manifests, TLS).
 	$(MAKE) kind-load-toolchains RUNNER_KIND_CLUSTER=$(KIND_UP_CLUSTER)
 	$(MAKE) kind-load-manager RUNNER_KIND_CLUSTER=$(KIND_UP_CLUSTER)
 	$(MAKE) kind-load-ui RUNNER_KIND_CLUSTER=$(KIND_UP_CLUSTER)
 	KUSTOMIZE=$(KUSTOMIZE) ./hack/kind/up.sh $(KIND_UP_CLUSTER)
+
+# The published images (ADR-0217, ADR-0219): ./install.sh's default, and this target, pull them instead of building.
+GHCR_PREFIX ?= ghcr.io/ron96g/beltwise
+IMAGE_TAG ?= main
+
+.PHONY: kind-up-release
+kind-up-release: kustomize ## Bring the whole factory up on KIND_UP_CLUSTER using the published GHCR images (IMAGE_TAG; no local build, ADR-0219).
+	cd config/release && "$(KUSTOMIZE)" edit set image factory-manager=$(GHCR_PREFIX)-manager:$(IMAGE_TAG) factory-ui=$(GHCR_PREFIX)-console:$(IMAGE_TAG)
+	sed -i "s#value: $(GHCR_PREFIX)-runner:.*#value: $(GHCR_PREFIX)-runner:$(IMAGE_TAG)#" config/release/runner_image.yaml
+	KUSTOMIZE=$(KUSTOMIZE) FACTORY_KUSTOMIZE_DIR=config/release ./hack/kind/up.sh $(KIND_UP_CLUSTER)
 
 .PHONY: kind-secrets
 kind-secrets: ## Create the Kubernetes Secrets the applied definitions reference, from controlplane/.env (ADR-0132).

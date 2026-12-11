@@ -41,9 +41,14 @@ npx tsc --noEmit
 node --test
 ```
 
-For a local installation, use [`./install.sh`](docs/guide/getting-started.md). It creates an isolated kind cluster and
-uses only the generic resources in `examples/quickstart/`. Personal installation definitions belong in a separate
-manifests repository, not in a pull request.
+For a local installation of the published release, use [`./install.sh`](docs/guide/getting-started.md). It creates an
+isolated kind cluster from the published GHCR images (no git clone or local build needed) and uses only the generic
+resources in `examples/quickstart/`. Personal installation definitions belong in a separate manifests repository, not
+in a pull request.
+
+To try an **unreleased** change end to end, build and deploy from your checkout instead:
+`make -C controlplane kind-cluster && make -C controlplane kind-up` (then apply `examples/quickstart/` as above). This
+is what `./install.sh` itself did before images were published (ADR-0219).
 
 ## Make a focused change
 

@@ -13,35 +13,36 @@ a `project-brief`, and waits for your approval. Nothing is published to GitHub o
 The quickstart currently targets **Linux** with:
 
 - Docker with a running daemon
-- kind and kubectl
-- Go, Node.js 22+, npm, and make
+- kind, kubectl, and git
 - curl and OpenSSL
 - KVM and vhost devices (`/dev/kvm`, `/dev/vhost-vsock`, `/dev/vhost-net`) for the default gVisor isolation
-- enough disk and memory to build two container images and run a local Kubernetes cluster
+- enough disk and memory to pull a handful of container images and run a local Kubernetes cluster
 
-The installer builds BELTWISE from your checkout; versioned prebuilt images can simplify this further in a future
-release.
+The installer pulls BELTWISE's published images from GHCR (`ghcr.io/ron96g/beltwise-*`); it never builds from source,
+so Go, Node.js, npm, and make are not required.
 
-## 1. Clone and install
+## 1. Install
 
 ```bash
-git clone https://github.com/ron96g/beltwise.git
-cd beltwise
+curl -fsSL https://raw.githubusercontent.com/ron96g/beltwise/main/install.sh -o install.sh
+chmod +x install.sh
 ./install.sh
 ```
 
+A git clone of the repository is not required: the single script above is enough. (If you already have a checkout, run
+`./install.sh` from it instead — it is used automatically and needs no network access beyond pulling images.)
+
 The installer is idempotent: rerun it safely after changing configuration or adding a model key. It creates or reuses a
-kind cluster named `beltwise`, builds and deploys the factory, applies `examples/quickstart/`, and starts the console on
-**http://127.0.0.1:3000**. Every kubectl operation targets that cluster explicitly, and the installer preserves your
-original current context. Leave the console terminal open while using it.
+kind cluster named `beltwise`, deploys the factory from the published images, applies `examples/quickstart/`, and brings
+up the console as a sidecar of the manager on **http://127.0.0.1:7890** — already running, with nothing left to start.
+Every kubectl operation targets that cluster explicitly, and the installer preserves your original current context.
 
 Useful variations:
 
 ```bash
-./install.sh --check                 # check prerequisites; change nothing
-./install.sh --no-console            # install without starting the foreground console
-./install.sh --cluster my-factory    # use a different isolated cluster name
-make -C controlplane kind-console KIND_UP_CLUSTER=beltwise  # start the console later
+./install.sh --check                  # check prerequisites; change nothing
+./install.sh --cluster my-factory     # use a different isolated cluster name
+./install.sh --version 1.2.0          # install a specific released version instead of main
 ```
 
 ## 2. Configure a model
@@ -68,21 +69,22 @@ See [Building blocks](building-blocks.md#modelprovider).
 
 ## 3. Create your first work item
 
-Only after configuring the provider:
+Only after configuring the provider, open the console and choose **New item** — no checkout needed. The example asks
+for a concise explanation of BELTWISE and one small, grounded improvement. The work item uses the `guided-review`
+workflow and the public `beltwise` repository.
+
+From a checkout, you can also apply the example file directly:
 
 ```bash
 kubectl --context kind-beltwise apply -f examples/quickstart/workitem.yaml
 ```
-
-Or open the console and choose **New item**. The example asks for a concise explanation of BELTWISE and one small,
-grounded improvement. The work item uses the `guided-review` workflow and the public `beltwise` repository.
 
 The example WorkItem is deliberately **not** installed automatically: BELTWISE should never start model usage merely
 because you installed it.
 
 ## 4. Review the result
 
-Open **http://127.0.0.1:3000** and select `understand-beltwise`. You can:
+Open **http://127.0.0.1:7890** and select `understand-beltwise`. You can:
 
 - watch the `brief` stage and its agent run;
 - inspect the inputs and observed activity;
@@ -108,7 +110,8 @@ runtime. Continue with [Building blocks](building-blocks.md), [Artifacts](artifa
 
 ## Stop or remove the quickstart
 
-Stop the console with **Ctrl+C**. To delete only the quickstart cluster:
+Nothing needs to be stopped in the foreground — the console is a sidecar of the manager, inside the cluster. To delete
+the quickstart cluster:
 
 ```bash
 ./uninstall.sh
@@ -122,6 +125,7 @@ For a differently named cluster, use `./uninstall.sh --cluster my-factory`.
 - **A prerequisite is missing:** the installer names every missing command. `./install.sh --check` performs no changes.
 - **The item waits for a model:** confirm the Secret name/key matches `spec.secretRef`, then check the provider's model
   names and endpoint.
-- **The console is not running:** use the `kind-console` command above.
+- **The console is not running:** confirm the manager pod is ready (`kubectl --context kind-beltwise -n
+  controlplane-system get pods`); the console shares its pod and comes up with it.
 - **Something went wrong during installation:** rerun the installer; the cluster creation, deployment, Secret, and
   resource apply steps are safe to repeat.

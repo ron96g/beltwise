@@ -1,0 +1,13 @@
+# Strategic-merge patch (matched by env name, not array index): retags the runner pods' image to the published one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller-manager
+spec:
+  template:
+    spec:
+      containers:
+        - name: manager
+          env:
+            - name: RUNNER_IMAGE
+              value: ghcr.io/ron96g/beltwise-runner:main

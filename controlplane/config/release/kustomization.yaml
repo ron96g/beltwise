@@ -1,0 +1,20 @@
+# The factory on a kind cluster using the published GHCR images (ADR-0217, ADR-0219) instead of a local build: what
+# ./install.sh deploys by default. Retags config/kind's images (newTag main; override with `make kind-up-release
+# IMAGE_TAG=<tag>`, which also runs runner_image.yaml's sed substitution) and points the runner pods at the matching
+# published runner image. Contributors building from the checkout keep using config/kind (`make kind-up`).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../kind
+images:
+  - name: factory-manager
+    newName: ghcr.io/ron96g/beltwise-manager
+    newTag: main
+  - name: factory-ui
+    newName: ghcr.io/ron96g/beltwise-console
+    newTag: main
+patches:
+  - path: runner_image.yaml
+    target:
+      kind: Deployment
+      name: controller-manager

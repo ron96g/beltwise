@@ -5,7 +5,7 @@
 #   components: [../kubernetes-backend]
 # Prerequisites (docs/security.md §6a): an enforcing CNI, a TLS Secret `factory-runtime-tls` (tls.crt/tls.key, SAN
 # DNS:factory-runtime — the pods reach the listener by the Service's ClusterIP under that name) in the manager's namespace, the listener's CA as Secret `factory-runtime-ca` (ca.crt) in the run
-# namespace, and the runner image (RUNNER_IMG) set below.
+# namespace, and the runner image, set below as the RUNNER_IMAGE env var (an overlay retags it, ADR-0219).
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:

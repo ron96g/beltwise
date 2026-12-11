@@ -187,5 +187,44 @@ class OSSDistributionAcceptance(unittest.TestCase):
         self.assertNotIn("ADR-0216", content)
 
 
+    # AC-OSS1-8
+    def test_AC_OSS1_8_install_from_published_images_without_a_clone(self):
+        installer = read("install.sh")
+        # No local build: the installer pulls the published images, never builds one itself.
+        self.assertIn("ghcr.io/ron96g/beltwise", installer)
+        for forbidden in ("docker build", "docker-build", "npm ci", "npm install", "go build", "go install"):
+            self.assertNotIn(forbidden, installer)
+
+        prereqs = re.search(r"for command_name in ([^;\n]+);", installer)
+        self.assertIsNotNone(prereqs, "install.sh must list its required commands")
+        required = prereqs.group(1).split()
+        for tool in ("go", "node", "npm", "make"):
+            self.assertNotIn(tool, required, f"{tool} should not be a prerequisite of the published-image installer")
+        for tool in ("docker", "kind", "kubectl", "git", "curl", "openssl"):
+            self.assertIn(tool, required)
+
+        # The example SandboxProfile names a runner image that actually contains the factory runner (ADR-0205); a
+        # stock toolchain image never does.
+        profile = read("examples/quickstart/sandbox-profile.yaml")
+        self.assertIn("ghcr.io/ron96g/beltwise-runner", profile)
+
+        # Fetched standalone — a bare copy of install.sh, nothing else — --check still validates the quickstart by
+        # fetching its helper scripts and the quickstart kustomization straight from GitHub.
+        with tempfile.TemporaryDirectory() as tmp:
+            standalone = Path(tmp) / "install.sh"
+            standalone.write_text(installer)
+            standalone.chmod(0o755)
+            result = subprocess.run(
+                [str(standalone), "--check"],
+                cwd=tmp,
+                text=True,
+                capture_output=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("No local checkout found", result.stdout)
+            self.assertIn("No cluster or local files were changed", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

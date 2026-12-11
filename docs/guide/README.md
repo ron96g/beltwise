@@ -24,7 +24,7 @@ people make the important decisions.
 
 ## The shortest path
 
-1. Run `./install.sh` on a Linux machine with Docker and the other prerequisites.
+1. Fetch and run `./install.sh` on a Linux machine with Docker and the other prerequisites — no git clone required.
 2. Configure a model provider secret.
 3. Apply `examples/quickstart/workitem.yaml`.
 4. Open the console, read the resulting `project-brief`, and approve or reject the gate.
