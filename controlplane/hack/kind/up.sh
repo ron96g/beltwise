@@ -2,7 +2,12 @@
 # Brings the whole factory up on a kind cluster (created by ./hack/kind/cluster.sh): the CRDs, the manager in-cluster
 # with the kubernetes data-plane backend, the run namespace and its NetworkPolicies, and the runtime listener's TLS.
 #
-#   make kind-up KIND_UP_CLUSTER=factory
+#   make kind-up KIND_UP_CLUSTER=factory                  # local build (config/kind)
+#   make kind-up-release KIND_UP_CLUSTER=factory          # published GHCR images (config/release, ADR-0219)
+#
+# FACTORY_KUSTOMIZE_DIR/FACTORY_RUNS_DIR override what gets built (a local path or a remote
+# `github.com/org/repo/path?ref=tag` kustomize base) so this script also runs standalone, fetched by ./install.sh
+# without a local checkout (ADR-0219); it reads no other repository-relative file.
 #
 # Idempotent. Definitions are applied separately (a private installation overlay or examples/quickstart, ADR-0202).
 set -euo pipefail
@@ -12,16 +17,29 @@ ctx="kind-$name"
 manager_ns=controlplane-system
 runs_ns=factory-runs
 KUBECTL=${KUBECTL:-kubectl}
+kustomize_dir=${FACTORY_KUSTOMIZE_DIR:-config/kind}
+runs_dir=${FACTORY_RUNS_DIR:-config/runs}
 KUSTOMIZE=${KUSTOMIZE:-}
 if [ -z "$KUSTOMIZE" ]; then
-  if [ -x ./bin/kustomize ]; then KUSTOMIZE=./bin/kustomize; else KUSTOMIZE=kustomize; fi
+  if [ -x ./bin/kustomize ]; then KUSTOMIZE=./bin/kustomize; elif command -v kustomize >/dev/null 2>&1; then KUSTOMIZE=kustomize; fi
 fi
 k() { "$KUBECTL" --context "$ctx" "$@"; }
+# A standalone kustomize binary is preferred (pinned version, dev/CI); without one, kubectl's own built-in kustomize
+# applies directly, so the installer needs no extra binary.
+build_apply() {
+  local dir=$1
+  shift
+  if [ -n "$KUSTOMIZE" ]; then
+    "$KUSTOMIZE" build "$dir" | k apply "$@" -f -
+  else
+    k apply -k "$dir" "$@"
+  fi
+}
 
-echo "applying the CRDs, the manager and the kubernetes backend to $ctx"
-"$KUSTOMIZE" build config/kind | k apply --server-side --force-conflicts -f -
-echo "applying the run namespace ($runs_ns)"
-"$KUSTOMIZE" build config/runs | k apply -f -
+echo "applying the CRDs, the manager and the kubernetes backend to $ctx ($kustomize_dir)"
+build_apply "$kustomize_dir" --server-side --force-conflicts
+echo "applying the run namespace ($runs_ns) ($runs_dir)"
+build_apply "$runs_dir"
 
 # The runtime listener's TLS (ADR-0187 §1, docs/security.md §6a). The pods reach the listener by the Service's
 # ClusterIP under the name `factory-runtime`, so the certificate carries that name; the CA is mounted into the pods.

@@ -26,23 +26,23 @@ The local quickstart creates an isolated kind cluster, installs BELTWISE with a 
 opens its console.
 
 ```bash
-git clone https://github.com/ron96g/beltwise.git
-cd beltwise
+curl -fsSL https://raw.githubusercontent.com/ron96g/beltwise/main/install.sh -o install.sh
+chmod +x install.sh
 ./install.sh
 ```
 
-The installer checks prerequisites, builds the local images, and applies only the public resources in
-[`examples/quickstart/`](examples/quickstart). It does **not** need a private manifests repository and does not start
-model usage automatically.
+No git clone is required. The installer checks prerequisites, pulls BELTWISE's published images (no local build), and
+applies only the public resources in [`examples/quickstart/`](examples/quickstart). It does **not** need a private
+manifests repository and does not start model usage automatically.
 
-After configuring a model provider, create your first item:
+After configuring a model provider, create your first item from the console's **New item** button, or from a checkout:
 
 ```bash
 kubectl --context kind-beltwise apply -f examples/quickstart/workitem.yaml
 ```
 
-Open **http://127.0.0.1:3000** to watch the agent work, read its `project-brief`, and approve or reject the result.
-The quickstart publishes nothing externally.
+Open **http://127.0.0.1:7890** to watch the agent work, read its `project-brief`, and approve or reject the result. The
+console runs as a sidecar of the manager — already up, nothing to start. The quickstart publishes nothing externally.
 
 [Complete installation guide →](docs/guide/getting-started.md)
 

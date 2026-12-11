@@ -181,7 +181,7 @@ kind: SandboxProfile
 metadata:
   name: node-build
 spec:
-  image: docker.io/library/node:22-bookworm
+  image: ghcr.io/ron96g/beltwise-runner-node:main
   resources: {cpu: "2", memory: 4Gi, pids: 512, timeout: 30m}
   network:
     mode: none
@@ -197,6 +197,10 @@ spec:
 Use network `none` by default. `allowlist` can name required hosts, but cluster network enforcement differs by backend;
 verify it in your environment. `gvisor` is the default Kubernetes isolation. `runc` requires an explicit
 `acceptWeakerIsolation: true`; an unavailable requested class is refused rather than silently downgraded.
+
+On the kubernetes backend, an agent run uses the profile's image directly, so it must contain the factory runner: a
+stock toolchain image never does. Use a published `ghcr.io/ron96g/beltwise-runner-<toolchain>` image (`go`, `node`, or
+`python`), or build your own `FROM` one if you need a different tool version.
 
 ## ApprovalPolicy
 

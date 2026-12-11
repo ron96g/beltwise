@@ -3,7 +3,10 @@ kind: SandboxProfile
 metadata:
   name: read-only
 spec:
-  image: docker.io/library/node:22-bookworm
+  # The published runner image (ADR-0204, ADR-0217): node, git, ripgrep and the factory runner. On the kubernetes
+  # backend an agent run uses the profile's image directly (ADR-0205), so a plain stock image would not contain the
+  # runner and the run would fail; this one needs no extra toolchain for a read-only agent.
+  image: ghcr.io/ron96g/beltwise-runner:main
   resources:
     cpu: "2"
     memory: 4Gi
