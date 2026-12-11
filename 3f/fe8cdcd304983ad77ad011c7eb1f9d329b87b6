@@ -1,0 +1,57 @@
+AGENTS.md
+  s_5a4345781ffde7::t_00c5ed02e85b39 229,406,410-413,445-451
+controlplane/api/v1alpha1/common_types.go
+  s_5a4345781ffde7::t_656fa6637a2eda 39-70
+controlplane/api/v1alpha1/repository_types.go
+  s_5a4345781ffde7::t_45ba5eb4285c36 107,117-119
+controlplane/api/v1alpha1/source_types.go
+  s_5a4345781ffde7::t_b7482ea9455c45 52,63-65
+controlplane/api/v1alpha1/workitem_types.go
+  s_5a4345781ffde7::t_9cfc06d0184e5b 45-90,92-95,115,133-139
+controlplane/internal/credential/credential.go
+  s_5a4345781ffde7::t_188c6734fdd1c6 1-173
+controlplane/internal/credential/credential_test.go
+  s_5a4345781ffde7::t_ee89ede683ae62 1-32
+controlplane/internal/redact/redact.go
+  s_5a4345781ffde7::t_fa7fc293de2925 11-13
+controlplane/internal/repository/port.go
+  s_5a4345781ffde7::t_99fd11723abc1d 12,38-40
+controlplane/internal/source/port.go
+  s_5a4345781ffde7::t_b26c276d64f4e3 16,26-27,202-204,224-228
+controlplane/internal/source/repohost.go
+  s_5a4345781ffde7::t_e5401ac13eea24 109
+controlplane/internal/workspace/branchpush.go
+  s_5a4345781ffde7::t_557c9836e15319 22,47
+controlplane/internal/workspace/port.go
+  s_5a4345781ffde7::t_4357e428438640 11,44-47
+docs/adr/0221-follow-up-items-from-a-review.md
+  s_5a4345781ffde7::t_53d50de2c4d21e 1-79
+docs/adr/0223-follow-up-delivers-to-the-reviewed-pull-request.md
+  s_5a4345781ffde7::t_2c733b4f77b48b 1-102
+docs/adr/README.md
+  s_5a4345781ffde7::t_b4b86b9814695e 61-69
+docs/ai-dlc-glossary.md
+  s_5a4345781ffde7::t_ee13dc0effd7ed 139-140,636-645
+docs/guide/building-blocks.md
+  s_5a4345781ffde7::t_9575ce9be4252d 46-47
+docs/guide/how-to/sync-from-a-source.md
+  s_5a4345781ffde7::t_0d363f27d69e7f 43-71
+llms-full.txt
+  s_5a4345781ffde7::t_2a93c1aeec946c 523-524,1429-1457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.14",
+  "base_commit_sha": "3ffe8cdcd304983ad77ad011c7eb1f9d329b87b6",
+  "prompts": {},
+  "sessions": {
+    "s_5a4345781ffde7": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "5bd8ab9c-1d96-4051-a312-75dd30d26457",
+        "model": "unknown"
+      },
+      "human_author": "Ron Gummich <ron.gummich@telekom.de>"
+    }
+  }
+}
