@@ -68,6 +68,11 @@ function isInlineFeedbackPath(path: string[]): boolean {
   return path.length === 5 && path[2] === "workitems" && (path[4] === "refresh" || path[4] === "rebase");
 }
 
+/** isFollowUpPath reports whether a proxied path is the follow-up write route: `api/v1/workitems/{name}/follow-ups` (ADR-0221). */
+export function isFollowUpPath(path: string[]): boolean {
+  return path.length === 5 && path[0] === "api" && path[1] === "v1" && path[2] === "workitems" && path[3] !== "" && path[4] === "follow-ups";
+}
+
 /** isDesignExportPath reports whether a proxied path is the design export (ADR-0177): `api/v1/workitems/{name}/export.md`. */
 export function isDesignExportPath(path: string[]): boolean {
   return path.length === 5 && path[0] === "api" && path[1] === "v1" && path[2] === "workitems" && path[4] === "export.md";
@@ -156,11 +161,11 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
 
 // POST forwards only the console's write routes — the feedback route (ADR-0123 §3), the New item route (ADR-0130 §3),
 // the source-sync route (ADR-0131), the restart route (ADR-0133), a human's gate decision/answers (ADR-0135) and the
-// inline-feedback routes (ADR-0140). Any other POST is 404, so the console can never become a decide/approve back
+// inline-feedback routes (ADR-0140) and the follow-up route (ADR-0221). Any other POST is 404, so the console can never become a decide/approve back
 // door.
 export async function POST(request: Request, context: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await context.params;
-  if (!isFeedbackPath(path) && !isCreateWorkItemPath(path) && !isSyncPath(path) && !isRestartPath(path) && !isDecidePath(path) && !isInlineFeedbackPath(path) && !isDiscussionPostPath(path)) {
+  if (!isFeedbackPath(path) && !isCreateWorkItemPath(path) && !isSyncPath(path) && !isRestartPath(path) && !isDecidePath(path) && !isInlineFeedbackPath(path) && !isDiscussionPostPath(path) && !isFollowUpPath(path)) {
     return new Response("not found", { status: 404 });
   }
   const body = await request.arrayBuffer();

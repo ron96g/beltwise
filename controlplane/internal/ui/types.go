@@ -58,6 +58,10 @@ type ItemSummary struct {
 	AutoRebase bool `json:"autoRebase,omitempty"`
 	// PullRequest is the pull request the item opened and waits on for feedback (ADR-0161).
 	PullRequest *factoryv1.PullRequestStatus `json:"pullRequest,omitempty"`
+	// Base is what the item started from (ADR-0168); the pinned commit is Revision.
+	Base *factoryv1.WorkItemBase `json:"base,omitempty"`
+	// Origin is the item this one follows up (ADR-0221).
+	Origin *RefSummary `json:"origin,omitempty"`
 	// CreatedAt is when the item was created (RFC 3339), so the console can show a relative time.
 	CreatedAt string `json:"createdAt,omitempty"`
 	// UpdatedAt is when the item's status last changed (RFC 3339; creation time when never), the board's order (ADR-0212).
@@ -350,6 +354,15 @@ type ItemDetail struct {
 	// Failures lists the item's failed live children (AgentRun, Workspace, CheckRun) with their reason, so the console
 	// shows why an item failed (ADR-0133 §6).
 	Failures []FailureSummary `json:"failures"`
+	// FollowUps are the items created as follow-ups of this one (ADR-0221), oldest first.
+	FollowUps []FollowUpSummary `json:"followUps"`
+}
+
+// FollowUpSummary is one follow-up item (ADR-0221).
+type FollowUpSummary struct {
+	Name  string                  `json:"name"`
+	Title string                  `json:"title"`
+	Phase factoryv1.WorkItemPhase `json:"phase,omitempty"`
 }
 
 // WorkflowSummary is the item's workflow: its ordered stage names (a flat list) and its phases, so the console renders

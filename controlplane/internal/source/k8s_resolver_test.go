@@ -94,7 +94,7 @@ func TestAC_C1_2_K8sResolverProjectsThePortValueAndListsNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve github-issues: %v", err)
 	}
-	if got.Type != "github" || got.Connection.Repo != "ron96g/software-factory" || got.Connection.SecretRef.Name != "github-token" {
+	if got.Type != "github" || got.Connection.Repo != "ron96g/software-factory" || got.Connection.Credential.Static.Name != "github-token" {
 		t.Fatalf("connection = %+v (type %q)", got.Connection, got.Type)
 	}
 	if got.Sync.Mode != "poll" || got.Sync.PollInterval != "5m" || !got.Sync.Bidirectional {

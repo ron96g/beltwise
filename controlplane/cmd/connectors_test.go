@@ -10,6 +10,7 @@ import (
 
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/secret"
 )
 
@@ -26,7 +27,7 @@ var sourceTypesWithoutFetcher = map[string]string{
 // failed only at runtime). The authored Sources live in the manifests repository, whose definition tests check their
 // types against the same supported list (ADR-0195).
 func TestAC_C8_7_ConnectorRegistryCoversAuthoredSourceTypes(t *testing.T) {
-	reg := newConnectorRegistry("https://api.github.com", "https://gitlab.com/api/v4", secret.Memory{})
+	reg := newConnectorRegistry("https://api.github.com", "https://gitlab.com/api/v4", credential.NewStatic(secret.Memory{}))
 	files, err := filepath.Glob(filepath.Join("testdata", "sources.yaml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no authored sources: %v", err)
@@ -75,7 +76,7 @@ func TestAC_C8_7_ConnectorRegistryCoversAuthoredSourceTypes(t *testing.T) {
 
 // AC-F2-9: the composition root registers the GitLab capabilities per type; the issue type opens no merge requests.
 func TestAC_F2_9_ConnectorRegistryRegistersGitLab(t *testing.T) {
-	reg := newConnectorRegistry("https://api.github.com", "https://gitlab.com/api/v4", secret.Memory{})
+	reg := newConnectorRegistry("https://api.github.com", "https://gitlab.com/api/v4", credential.NewStatic(secret.Memory{}))
 	if _, ok := reg.Fetcher("gitlab"); !ok {
 		t.Fatal("gitlab: no fetcher")
 	}

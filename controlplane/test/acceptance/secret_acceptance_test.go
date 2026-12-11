@@ -56,7 +56,7 @@ func resolveSourceRef(t *testing.T, c client.Client, ns, name string) secret.Ref
 	if err != nil {
 		t.Fatal(err)
 	}
-	return src.Connection.SecretRef
+	return src.Connection.Credential.Static
 }
 
 // AC-C8-1: a Source's secretRef {name, key} resolves to data[key] of the Secret in the Source's own namespace.

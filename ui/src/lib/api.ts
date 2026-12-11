@@ -52,6 +52,34 @@ export interface ItemSummary {
   lastCheck?: CheckSummary;
   /** The phase of the item's current stage in its workflow (the board's neutral badge, ADR-0194); absent when unknown. */
   workflowPhase?: string;
+  /** What the item started from (ADR-0168); the pinned commit is `revision`. */
+  base?: WorkItemBase;
+  /** The item this one follows up (ADR-0221). */
+  origin?: RefSummary;
+}
+
+/** What an item starts from (ADR-0168): an open pull request, a branch or a commit of one of its repositories. */
+export interface WorkItemBase {
+  repository: string;
+  kind: "pullRequest" | "branch" | "commit";
+  pullRequest?: number;
+  branch?: string;
+  commit?: string;
+}
+
+/** A base resolved to the commit it pins (the base preview, ADR-0168 §2). */
+export interface ResolvedBase {
+  commit: string;
+  title?: string;
+  url?: string;
+  branch?: string;
+}
+
+/** One follow-up of an item (ADR-0221). */
+export interface FollowUpSummary {
+  name: string;
+  title: string;
+  phase?: string;
 }
 
 /** The pull request an item opened (ADR-0161): its number, link, branch, pushed head and last observed state. */
@@ -241,6 +269,8 @@ export interface ItemDetail {
   artifactTypes?: Record<string, ArtifactTypeSummary>;
   /** The item's failed live children and their reasons (ADR-0133 §6). */
   failures?: FailureSummary[];
+  /** The items created as follow-ups of this one (ADR-0221). */
+  followUps?: FollowUpSummary[];
 }
 
 /** One inline note a human left on an artifact version (ADR-0123). */
@@ -528,6 +558,8 @@ export interface NewItemInput {
   workflowRef?: string;
   repositoryRefs?: string[];
   revision?: string;
+  /** What the item starts from (ADR-0168); resolved by the control plane, which refuses an unusable base. */
+  base?: WorkItemBase;
 }
 
 /** Reads the New item form's options (offered workflows, repositories and defaults) from the UI API (ADR-0130 §3). */
@@ -567,6 +599,42 @@ export async function createWorkItem(input: NewItemInput): Promise<ItemSummary> 
   });
   if (!res.ok) {
     throw new ApiError(res.status, await errorMessage(res, `POST workitems -> ${res.status}`));
+  }
+  return (await res.json()) as ItemSummary;
+}
+
+/** basePreviewPath is the same-origin read that resolves a base without creating anything (ADR-0168 §2). */
+export function basePreviewPath(base: WorkItemBase): string {
+  const q = new URLSearchParams({ repository: base.repository, kind: base.kind });
+  if (base.pullRequest !== undefined) q.set("pullRequest", String(base.pullRequest));
+  if (base.branch) q.set("branch", base.branch);
+  if (base.commit) q.set("commit", base.commit);
+  return `/api/ui/api/v1/base-preview?${q.toString()}`;
+}
+
+/** Resolves a base live for the New item form; a refused base throws with the control plane's reason. */
+export async function previewBase(base: WorkItemBase): Promise<ResolvedBase> {
+  const res = await fetch(basePreviewPath(base));
+  if (!res.ok) {
+    throw new ApiError(res.status, await errorMessage(res, `GET base-preview -> ${res.status}`));
+  }
+  return (await res.json()) as ResolvedBase;
+}
+
+/** followUpPath is the follow-up write route of an item (ADR-0221). */
+export function followUpPath(item: string): string {
+  return `/api/ui/api/v1/workitems/${encodeURIComponent(item)}/follow-ups`;
+}
+
+/** Creates a follow-up of an item through the same-origin write seam (ADR-0221); the server derives base and origin. */
+export async function createFollowUp(item: string, input: { title?: string; workflowRef?: string } = {}): Promise<ItemSummary> {
+  const res = await fetch(followUpPath(item), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await errorMessage(res, `POST follow-ups -> ${res.status}`));
   }
   return (await res.json()) as ItemSummary;
 }

@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/ron96g/beltwise/controlplane/internal/secret"
-
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 )
 
 // Catalog is the capability the source poller needs: resolve a Source and list the Source names (ISP, AGENTS.md
@@ -64,9 +63,7 @@ func fromResource(s *factoryv1.Source) Source {
 	out := Source{Name: s.Name, Type: s.Spec.Type}
 	if c := s.Spec.Connection; c != nil {
 		out.Connection = Connection{URL: c.URL, Repo: c.Repo}
-		if c.SecretRef != nil {
-			out.Connection.SecretRef = secret.Ref{Namespace: s.Namespace, Name: c.SecretRef.Name, Key: c.SecretRef.Key}
-		}
+		out.Connection.Credential = credential.FromCR(s.Namespace, c.SecretRef, c.Auth)
 	}
 	if sy := s.Spec.Sync; sy != nil {
 		out.Sync = Sync{Mode: sy.Mode, PollInterval: sy.PollInterval, Bidirectional: sy.Bidirectional}

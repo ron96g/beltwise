@@ -40,6 +40,35 @@ printf '%s' "$GITHUB_TOKEN" | kubectl create secret generic github --from-file=t
 Use the minimum permissions needed to read the selected items. Add write permissions only when you enable a specific
 write-back or publication feature.
 
+### Or authenticate as a GitHub App
+
+Instead of a personal token, a GitHub Source or Repository can act as a GitHub App. BELTWISE signs a short-lived JWT
+with the App's private key and exchanges it for an installation token, which it caches and renews before it expires.
+Store only the private key:
+
+```bash
+kubectl create secret generic my-app --from-file=private-key.pem=./my-app.private-key.pem
+```
+
+Replace `secretRef` with `auth` (the two are mutually exclusive):
+
+```yaml
+  connection:
+    repo: your-org/your-repo
+    auth:
+      type: githubApp
+      githubApp:
+        clientId: Iv23liExample          # or appId: "123456" — exactly one
+        installationId: "7890"           # optional; discovered from the repository or organization
+        privateKeySecretRef: {name: my-app, key: private-key.pem}
+```
+
+The same `auth` block works under a Repository's `spec.git` for cloning and pushing. Install the App on every
+repository BELTWISE reads or writes, with these repository permissions: **Contents** read/write, **Pull requests**
+read/write, **Issues** read/write, **Checks** read, **Commit statuses** read and **Metadata** read. Reviews and comments
+then appear as `<app-slug>[bot]`; do not list that bot in `pullRequests.feedback.allowedBots`. If the App is not
+installed where it is used, the sync or publication fails with a message naming the App and the owner.
+
 ## 3. Apply and synchronize
 
 ```bash

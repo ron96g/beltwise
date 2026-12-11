@@ -136,7 +136,7 @@ func TestAC_C5_2_ResolverProjectsGitSecretRef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got.GitURL != "https://github.com/acme/private.git" || got.GitSecretRef.Name != "github-token" || got.GitSecretRef.Key != "token" {
+	if got.GitURL != "https://github.com/acme/private.git" || got.GitCredential.Static.Name != "github-token" || got.GitCredential.Static.Key != "token" {
 		t.Fatalf("resolved = %+v, want the git url and the secretRef name", got)
 	}
 }

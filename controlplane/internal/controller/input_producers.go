@@ -30,11 +30,13 @@ type inputProducer func(r *AgentRunReconciler, ctx context.Context, run *factory
 
 // inputProducers is the registry of produced inputs, keyed by ArtifactType (rule 4).
 var inputProducers = map[string]inputProducer{
-	evidence.Type:        produceCheckEvidence,
-	source.PRContextType: producePRContext,
-	ChangeSummaryType:    produceChangeSummary,
-	reviewdelta.Type:     produceReviewDelta,
-	fanout.SummaryType:   produceFanOutSummary,
+	evidence.Type:          produceCheckEvidence,
+	source.PRContextType:   producePRContext,
+	ChangeSummaryType:      produceChangeSummary,
+	reviewdelta.Type:       produceReviewDelta,
+	fanout.SummaryType:     produceFanOutSummary,
+	source.BaseContextType: produceBaseContext,
+	OriginReviewType:       produceOriginReview,
 }
 
 // fanOutSummary is the fan-out-summary artifact (its ArtifactType's schema, ADR-0170 §3).

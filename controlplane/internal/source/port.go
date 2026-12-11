@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ron96g/beltwise/controlplane/internal/secret"
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 )
 
 // Connection is where a source's items live and how to authenticate. Only the secretRef is stored; the token is
@@ -23,8 +23,8 @@ type Connection struct {
 	URL string
 	// Repo is the repository a GitHub source reads (`owner/name`).
 	Repo string
-	// SecretRef selects the Secret key holding the connector's token (namespace = the Source's); zero when none.
-	SecretRef secret.Ref
+	// Credential is the connector's credential: a static secretRef or a minted one (ADR-0222); zero when none.
+	Credential credential.Ref
 }
 
 // Sync is how a source is kept in step with the factory.
@@ -199,9 +199,9 @@ type ReplyPublisher interface {
 	PostReply(ctx context.Context, src Source, externalID string, reply ReplyRequest) (json.RawMessage, error)
 }
 
-// SecretResolver resolves a secretRef to its value. Values are never stored in a resource (rule 16).
-type SecretResolver interface {
-	Secret(ctx context.Context, ref secret.Ref) (string, error)
+// Tokens resolves a connection's credential to its bearer token. Tokens are never stored in a resource (rule 16).
+type Tokens interface {
+	Token(ctx context.Context, ref credential.Ref) (string, error)
 }
 
 // connector is the set of capabilities a source type may register (ISP: any capability may be nil).
@@ -221,6 +221,11 @@ type connector struct {
 	// acks and comparer serve a review's follow-up rounds (ADR-0172).
 	acks     ThreadAcknowledger
 	comparer RevisionComparer
+	// bases and baseLog resolve and describe an item's base (ADR-0168).
+	bases   BaseResolver
+	baseLog BaseLogReader
+	// changeRequests marks a type whose items are change requests (ADR-0221).
+	changeRequests bool
 }
 
 // Registry holds the connector capabilities per source type (rule 4): a Fetcher, a CommentPublisher and/or a

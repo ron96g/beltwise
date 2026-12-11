@@ -136,6 +136,8 @@ Part A covers the AI-DLC method itself. Part B covers the terms *this factory* a
 | **Estimated model cost** | A non-invoice estimate computed from recorded usage and a versioned provider price schedule. It is distinct from a provider-reported monetary charge (proposed ADR-0052). |
 | **secretRef** | A `SecretKeySelector { name, key }`: one key of a Kubernetes Secret in the **referencing resource's namespace** (no cross-namespace refs). The value is resolved at runtime and never stored (ADR-0132, superseding ADR-0015). |
 | **Secret resolver chain** | `secret.Chain`: a `secretRef` resolves from the Kubernetes Secret (uncached `get`) and falls back, only when the Secret is NotFound, to `FACTORY_SECRET_<NAME>_<KEY>` from the environment or a local `.env` (which never overrides the real environment) (ADR-0132). |
+| **Forge credential** (`credential.Ref`) | How the factory authenticates to a forge: a static `secretRef` token, or a typed `auth` (exclusive with `secretRef`) whose token is **minted** by a provider registered per `auth.type` behind the `credential.Tokens` port. Tokens are resolved at the point of use and never leave the control plane (ADR-0222). |
+| **GitHub App credential** (`auth.type: githubApp`) | `auth.githubApp {clientId \| appId, installationId?, privateKeySecretRef}` on `Source.spec.connection` / `Repository.spec.git`: an RS256 JWT signed with the App's key is exchanged for an installation token, cached per (API base, issuer, installation) until 5 minutes before expiry, single-flight; the installation is discovered from the repository or its organization when absent. Its identity is `<slug>[bot]` from `GET /app` (ADR-0222). |
 | **Execution environment / Sandbox** | An isolated place where agents may run commands and write code, provided by a runtime adapter: `bwrap` on a Linux host, `kubernetes` in a cluster (`podman`/`docker`/`remote` planned, `none` executes nothing). There is no unsandboxed runtime — without a primitive, sandbox-requiring steps simulate or wait (ADR-0019, ADR-0080). |
 | **Workspace** | The per-item, per-repository copy of the code (Git worktree on `factory/<item>`) with a pinned base commit and setup. It is the single code state all agents of an item see (ADR-0021). |
 | **Workspace self-heal** | A `Ready` Workspace whose files have vanished is detected by the `WorkspaceProbe` and re-prepared (setup re-runs) instead of failing every git call with `spawn git ENOENT`; a `WorkspaceLost` warning is recorded, uncommitted work in the old worktree is lost and the branch is kept (ADR-0021 addendum). |
@@ -631,3 +633,13 @@ flowchart LR
 |---|---|
 | **Run image** | The image an agent run's runner container uses on the kubernetes backend: the resolved SandboxProfile's `image` (a toolchain image, ADR-0204), else `--runner-image`; recorded in `AgentRun.status.image`. |
 | **Cache run access** | `SandboxProfile.spec.caches[].runAccess`: `readOnly` (default — the profile's shared cache claim mounted read-only in runs) or `scratch` (a fresh writable per-pod directory, e.g. a build cache). Checks always write the cache. |
+
+## A work item's base and follow-ups (ADR-0168, ADR-0221)
+
+| Term | Meaning |
+|---|---|
+| **Base** | `WorkItem.spec.base`: what an item starts from — an open, same-repository change request, a branch or a commit of one of its repositories; resolved through the repository host's `BaseResolver` at creation and pinned as `spec.revision`. Immutable. |
+| **base-context** | The produced input recording an item's base once per round: a change request's `pr-context` at the pinned commit, or a branch/commit's bounded commit log since the default branch. No base, no artifact and no missing-input noise. |
+| **Follow-up item** | An independent manual item created from an item that reviewed a change request, based on that change request, with `spec.origin` and the `origin-uid` label; never owned by, and copying nothing from, its origin. |
+| **Origin** | `WorkItem.spec.origin.workItemRef`: the item a follow-up was created from. Immutable, provenance only. |
+| **origin-review** | The produced input delivering a follow-up's origin's newest live review report (a findings-registry type), once per round. |

@@ -12,7 +12,8 @@ import { IconAlertTriangle, IconPlus } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { createWorkItem, type NewItemOptions } from "../lib/api";
+import { createWorkItem, previewBase, type NewItemOptions, type ResolvedBase } from "../lib/api";
+import { baseFromForm, shortSHA, type BasedOn } from "../lib/base";
 import { primary } from "./PrimaryHint";
 
 /** NewItemButton is the items page's header action: it opens the New item modal and, on success, navigates to the item. */
@@ -76,6 +77,25 @@ function NewItemModal({
   const preselected = initialWorkflow && options.workflows.some((w) => w.name === initialWorkflow) ? initialWorkflow : undefined;
   const workflow = workflowPick ?? preselected ?? options.defaults.workflow ?? options.workflows[0]?.name ?? null;
   const repos = reposPick ?? options.defaults.repositories ?? [];
+  // "Based on" (ADR-0168 §2): the default branch, or a pull request / branch / commit of one of the item's repositories.
+  const [basedOn, setBasedOn] = useState<BasedOn>("default");
+  const [baseValue, setBaseValue] = useState("");
+  const [baseRepoPick, setBaseRepo] = useState<string | null>(null);
+  const baseRepo = baseRepoPick && repos.includes(baseRepoPick) ? baseRepoPick : repos[0];
+  const [preview, setPreview] = useState<ResolvedBase | undefined>();
+  const [baseError, setBaseError] = useState<string | undefined>();
+  const formBase = baseFromForm(basedOn, baseValue, baseRepo);
+
+  const check = async () => {
+    setPreview(undefined);
+    setBaseError(formBase.error);
+    if (!formBase.base) return;
+    try {
+      setPreview(await previewBase(formBase.base));
+    } catch (err) {
+      setBaseError(err instanceof Error ? err.message : "the base could not be resolved");
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -87,6 +107,7 @@ function NewItemModal({
         context,
         workflowRef: workflow ?? undefined,
         repositoryRefs: repos,
+        base: formBase.base,
       });
       onClose();
       onCreated(item.name);
@@ -146,6 +167,50 @@ function NewItemModal({
             styles={{ description: { marginTop: 6 } }}
           />
         </SimpleGrid>
+        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+          <Select
+            label="Based on"
+            data={[
+              { value: "default", label: "Default branch" },
+              { value: "pullRequest", label: "Pull request #" },
+              { value: "branch", label: "Branch" },
+              { value: "commit", label: "Commit" },
+            ]}
+            value={basedOn}
+            onChange={(value) => {
+              setBasedOn((value as BasedOn) ?? "default");
+              setPreview(undefined);
+              setBaseError(undefined);
+            }}
+            allowDeselect={false}
+          />
+          {basedOn !== "default" ? (
+            <>
+              <TextInput
+                label={basedOn === "pullRequest" ? "Number" : basedOn === "branch" ? "Branch" : "Commit SHA"}
+                value={baseValue}
+                onChange={(event) => {
+                  setBaseValue(event.currentTarget.value);
+                  setPreview(undefined);
+                }}
+                onBlur={check}
+                error={baseError}
+              />
+              <Select
+                label="In repository"
+                data={repos.map((r) => ({ value: r, label: r }))}
+                value={baseRepo ?? null}
+                onChange={(value) => value && setBaseRepo(value)}
+                allowDeselect={false}
+              />
+            </>
+          ) : null}
+        </SimpleGrid>
+        {preview ? (
+          <Alert color="teal" variant="light" data-testid="base-preview">
+            {preview.title ? `${preview.title} — ` : ""}pinned at {shortSHA(preview.commit)}
+          </Alert>
+        ) : null}
         {error ? (
           <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />} role="alert">
             {error}
@@ -155,7 +220,7 @@ function NewItemModal({
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} disabled={!title.trim() || !workflow || repos.length === 0} onClick={submit} {...primary()}>
+          <Button loading={busy} disabled={!title.trim() || !workflow || repos.length === 0 || Boolean(formBase.error)} onClick={submit} {...primary()}>
             Create
           </Button>
         </Group>

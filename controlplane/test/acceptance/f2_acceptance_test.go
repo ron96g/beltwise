@@ -20,6 +20,7 @@ import (
 	"time"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 	"github.com/ron96g/beltwise/controlplane/internal/forge"
 	"github.com/ron96g/beltwise/controlplane/internal/outbox"
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
@@ -379,8 +380,8 @@ func glSetup(t *testing.T, typ string) (*fakeGitLab, *source.GitLab, source.Sour
 	f := newFakeGitLab()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	gl := &source.GitLab{BaseURL: "http://unused.invalid/api/v4", Secrets: secret.Memory{"gitlab/token": glToken}}
-	src := source.Source{Name: "gl", Type: typ, Connection: source.Connection{URL: srv.URL, Repo: glProject, SecretRef: glSecret}}
+	gl := &source.GitLab{BaseURL: "http://unused.invalid/api/v4", Tokens: credential.NewStatic(secret.Memory{"gitlab/token": glToken})}
+	src := source.Source{Name: "gl", Type: typ, Connection: source.Connection{URL: srv.URL, Repo: glProject, Credential: credential.FromSecret(glSecret)}}
 	return f, gl, src
 }
 
@@ -416,7 +417,7 @@ func TestAC_F2_1_GitLabIssuesAreFetched(t *testing.T) {
 		}
 	}
 	// No connection.url: the configured default base is used.
-	def := &source.GitLab{BaseURL: strings.TrimSuffix(src.Connection.URL, "/") + "/api/v4/", Secrets: gl.Secrets}
+	def := &source.GitLab{BaseURL: strings.TrimSuffix(src.Connection.URL, "/") + "/api/v4/", Tokens: gl.Tokens}
 	src.Connection.URL = ""
 	if _, err := (source.GitLabIssues{GitLab: def}).Get(context.Background(), src, "3"); err != nil {
 		t.Fatalf("default base: %v", err)
@@ -506,8 +507,8 @@ func TestAC_F2_4_ManualItemOpensOneMergeRequest(t *testing.T) {
 	// The host recognizes https, ssh and scp-like remotes with nested groups, on the API's hostname only.
 	host := source.GitLabHost{APIBase: "https://gitlab.example:8443/api/v4"}
 	for _, remote := range []string{"https://gitlab.example/grp/sub/app.git", "ssh://git@gitlab.example:2222/grp/sub/app.git", "git@gitlab.example:grp/sub/app.git"} {
-		tgt, ok := host.Target(repository.Repository{Name: "app", GitURL: remote, GitSecretRef: glSecret})
-		if !ok || tgt.Connection.Repo != glProject || tgt.Connection.SecretRef != glSecret || tgt.Connection.URL != "https://gitlab.example:8443/api/v4" {
+		tgt, ok := host.Target(repository.Repository{Name: "app", GitURL: remote, GitCredential: credential.FromSecret(glSecret)})
+		if !ok || tgt.Connection.Repo != glProject || tgt.Connection.Credential != credential.FromSecret(glSecret) || tgt.Connection.URL != "https://gitlab.example:8443/api/v4" {
 			t.Fatalf("%s: target = %+v, %v", remote, tgt, ok)
 		}
 	}
@@ -522,13 +523,13 @@ func TestAC_F2_4_ManualItemOpensOneMergeRequest(t *testing.T) {
 	t.Cleanup(srv.Close)
 	apiBase := srv.URL + "/api/v4"
 	reg := source.NewRegistry()
-	mrs := source.GitLabMergeRequests{GitLab: &source.GitLab{BaseURL: apiBase, Secrets: gl.Secrets}}
+	mrs := source.GitLabMergeRequests{GitLab: &source.GitLab{BaseURL: apiBase, Tokens: gl.Tokens}}
 	reg.Register("gitlab-mr", mrs, mrs)
 	reg.RegisterPullRequests("gitlab-mr", mrs)
 	reg.RegisterPullRequestUpdates("gitlab-mr", mrs)
 	reg.Register("manual", nil, nil)
 	hosts := source.NewRepositoryHosts(&repository.MemoryResolver{Repos: map[string]repository.Repository{
-		"app": {Name: "app", GitURL: srv.URL + "/grp/sub/app.git", GitSecretRef: glSecret}}})
+		"app": {Name: "app", GitURL: srv.URL + "/grp/sub/app.git", GitCredential: credential.FromSecret(glSecret)}}})
 	hosts.Register("gitlab-mr", source.GitLabHost{APIBase: apiBase})
 	pusher := &glPusher{}
 	h := &source.PullRequestHandler{Sources: &source.MemoryResolver{Sources: map[string]source.Source{"manual": {Name: "manual", Type: "manual"}}},
@@ -880,7 +881,7 @@ func TestAC_F2_9_IssueItemMergeRequestOpensThroughTheRepositoryHost(t *testing.T
 	apiBase := srv.URL + "/api/v4"
 	reg := source.NewRegistry()
 	issues := source.GitLabIssues{GitLab: gl}
-	mrs := source.GitLabMergeRequests{GitLab: &source.GitLab{BaseURL: apiBase, Secrets: gl.Secrets}}
+	mrs := source.GitLabMergeRequests{GitLab: &source.GitLab{BaseURL: apiBase, Tokens: gl.Tokens}}
 	reg.Register("gitlab", issues, issues)
 	reg.Register("gitlab-mr", mrs, mrs)
 	reg.RegisterPullRequests("gitlab-mr", mrs)
@@ -912,7 +913,7 @@ func TestAC_F2_10_RefusalsAreClassifiedAndPushAuthenticates(t *testing.T) {
 		}
 	}
 	// The clone/push credential: git asks the helper for the remote and receives the token, never on a command line.
-	env, err := workspace.CredentialEnv(ctx, secret.Memory{"gitlab/token": glToken}, repository.Repository{Name: "app", GitURL: "https://gitlab.example/grp/sub/app.git", GitSecretRef: glSecret})
+	env, err := workspace.CredentialEnv(ctx, credential.NewStatic(secret.Memory{"gitlab/token": glToken}), repository.Repository{Name: "app", GitURL: "https://gitlab.example/grp/sub/app.git", GitCredential: credential.FromSecret(glSecret)})
 	if err != nil {
 		t.Fatal(err)
 	}

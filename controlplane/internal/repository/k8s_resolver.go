@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ron96g/beltwise/controlplane/internal/secret"
-
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/credential"
 )
 
 // K8sResolver resolves Repository definitions from the API server (the definition CRD, ADR-0115 §1/§2, AGENTS.md
@@ -44,9 +43,7 @@ func fromResource(r *factoryv1.Repository) Repository {
 	if r.Spec.Git != nil {
 		out.GitURL = r.Spec.Git.URL
 		out.DefaultBranch = r.Spec.Git.DefaultBranch
-		if r.Spec.Git.SecretRef != nil {
-			out.GitSecretRef = secret.Ref{Namespace: r.Namespace, Name: r.Spec.Git.SecretRef.Name, Key: r.Spec.Git.SecretRef.Key}
-		}
+		out.GitCredential = credential.FromCR(r.Namespace, r.Spec.Git.SecretRef, r.Spec.Git.Auth).For(credential.APIBaseFromURL(r.Spec.Git.URL), credential.RepoFromURL(r.Spec.Git.URL))
 	}
 	if r.Spec.Workspace != nil {
 		out.BaseRef = r.Spec.Workspace.BaseRef
