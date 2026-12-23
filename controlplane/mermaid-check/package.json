@@ -6,7 +6,7 @@
   "type": "module",
   "main": "check.mjs",
   "dependencies": {
-    "jsdom": "26.1.0",
+    "jsdom": "31.3.0",
     "mermaid": "12.4.0"
   }
 }
