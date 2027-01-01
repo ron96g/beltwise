@@ -51,6 +51,7 @@ spec:
               issuer:
                 description: Issuer is the exact OIDC issuer URL whose tokens this
                   mapping applies to (a trailing slash is ignored).
+                maxLength: 2048
                 minLength: 1
                 type: string
                 x-kubernetes-validations:
@@ -66,6 +67,7 @@ spec:
                     groups:
                       description: Groups are the IdP group names that grant the role.
                       items:
+                        maxLength: 253
                         type: string
                       maxItems: 256
                       minItems: 1
@@ -83,10 +85,10 @@ spec:
                   x-kubernetes-validations:
                   - message: 'role name must be non-empty and must not start with
                       system:'
-                    rule: self.name.size() > 0 && !self.name.startsWith('system:')
+                    rule: self.name.trim().size() > 0 && !self.name.lowerAscii().startsWith('system:')
                   - message: 'groups must be non-empty and must not start with system:'
-                    rule: self.groups.size() > 0 && self.groups.all(g, g.size() >
-                      0 && !g.startsWith('system:'))
+                    rule: self.groups.size() > 0 && self.groups.all(g, g.trim().size()
+                      > 0 && !g.lowerAscii().startsWith('system:'))
                 maxItems: 128
                 minItems: 1
                 type: array

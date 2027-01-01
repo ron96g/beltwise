@@ -177,6 +177,7 @@ func TestAC_M22_2_ResourceBrowser(t *testing.T) {
 		{"WorkItem", "workitems", "runtime", 1},
 		{"Agent", "agents", "definition", 1},
 		{"Skill", "skills", "definition", 1},
+		{"RoleMapping", "rolemappings", "definition", 0},
 		{"Source", "sources", "integration", 1},
 		{"Artifact", "artifacts", "runtime", 0},
 	} {

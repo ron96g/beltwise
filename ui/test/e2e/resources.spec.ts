@@ -29,6 +29,7 @@ test("AC-M22-3: the navbar lists every kind in sections with a live count badge"
     "Agents",
     "Skills",
     "Artifact types",
+    "Role mappings",
     "Repositories",
     "Sources",
     "Model providers",

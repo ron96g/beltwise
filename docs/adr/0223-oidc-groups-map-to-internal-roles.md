@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Amends:** ADR-0220 §1 (OIDC identity and role-based gate approvers), ADR-0197 §4 (OIDC identity and
-  `SubjectAccessReview` scoping)
+  `SubjectAccessReview` scoping), ADR-0222 (Rivet's page-context viewer carries mapped internal `roles` beside raw
+  groups)
 - **Builds on:** ADR-0221 (collaboration keeps identity, owner and gate approvers), ADR-0222 (Rivet knows the
   signed-in user), ADR-0115 (definition CRDs resolved from the API server), AGENTS.md rule 22 (every kind is a CR)
 - **Supersedes:** nothing
@@ -51,8 +52,10 @@ spec:
 - `roles[].name` is an **internal role**; `roles[].groups` are the IdP group names that grant it.
 - Multiple `RoleMapping` objects in the namespace are **unioned**; a role declared by several objects/groups is
   deduplicated. Unknown/unmatched groups grant nothing.
-- Validation rejects empty names/groups and any role name or IdP group starting with `system:` (CEL on the CRD, with a
-  defensive re-check in the mapper), so a mapping can never manufacture a Kubernetes machine-identity group.
+- Validation rejects empty/whitespace-only names/groups and any role name or IdP group starting with `system:`
+  (case-insensitive; CEL on the CRD or the mapper's defensive check), so a mapping can never manufacture a Kubernetes
+  machine-identity group. The console's read-only resource browser lists `RoleMapping`s; `factory-viewer` and
+  `factory-operator` may read (never write) `rolemappings`.
 - It is a definition kind with **no controller and no status**: like the other definitions it is authored in Git,
   applied as a CR, and resolved from the API server — never read from the filesystem.
 - The manager gets `get;list;watch` on `rolemappings` (kubebuilder RBAC marker).
@@ -65,7 +68,11 @@ The mapped **internal roles are one vocabulary** used everywhere authority is ex
   `subjects: [{kind: Group, name: <internal role>}]` to the shipped `factory-viewer`/`factory-operator` ClusterRoles);
 - they are the strings matched against a workflow gate's `approvers[].role` (direct decide route and inline-feedback
   submit path);
-- they are what `/api/auth/me`, the item detail's principal and Rivet's page context expose as `roles`.
+- they are what `/api/auth/me` (`GET /api/v1/auth/me`) and Rivet's page context expose as `roles`. Ownership
+  snapshots (`PrincipalSnapshot {issuer, subject, email, displayName}`) remain identity-only and unchanged; the item
+  detail exposes the snapshot, not roles.
+- `RoleMapping` is a browsable definition kind in the console's read-only resource browser (and `factory-viewer` /
+  `factory-operator` have read access to `rolemappings`, never write).
 
 The raw OIDC `groups` stay on the `Principal` (and in `/api/auth/me` and Rivet's page context) for **display and audit
 only**; they are never sent to a `SubjectAccessReview`, never matched against approver roles, and never authorize a

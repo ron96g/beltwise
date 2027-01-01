@@ -169,7 +169,11 @@ Team collaboration turns the console into an authenticated, namespace-scoped sur
   the CRD (and ignored by the mapper), and the mapping is resolved from the API server per request (uncached) so
   grants and revocations take effect without a restart. A mapping/list error **fails closed** — the request is refused
   rather than falling back to the raw groups; an unmapped IdP group (even one named like an internal role) grants
-  nothing. `system:` mapped roles are refused before authorization.
+  nothing. `system:` mapped roles are refused before authorization. **Write access to `RoleMapping` in the manager
+  namespace is effectively an authorization grant** (it decides which IdP groups receive internal roles): treat
+  `rolemappings` write as equivalent to granting those roles, keep it out of untrusted hands, and note the manager's
+  role has read-only access. The mapped roles also apply to `?namespace=` requests: a caller's mapped internal role
+  authorizes a target namespace only where a matching `RoleBinding` exists there.
 - **Every route and stream is scoped by `SubjectAccessReview`** against the target namespace for the principal's user
   and **internal roles** (sent as the SAR groups), using the shipped `factory-viewer` / `factory-operator` ClusterRoles
   bound by `RoleBinding`s whose subjects are `Group: <internal role>`. Raw IdP groups are kept only for display and

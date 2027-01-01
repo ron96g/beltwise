@@ -31,8 +31,10 @@ func TestAC_M45_13_RoleMapping(t *testing.T) {
 					{Name: "developer", Groups: []string{"sso-developers", "dev"}},
 					// A malformed declaration must never grant authority (defense in depth beside CEL).
 					{Name: "system:masters", Groups: []string{"sso-tech-leads"}},
+					{Name: "System:masters", Groups: []string{"sso-tech-leads"}},
 					{Name: "", Groups: []string{"sso-tech-leads"}},
-					{Name: "operator", Groups: []string{"system:admins", ""}},
+					{Name: "   ", Groups: []string{"sso-tech-leads"}},
+					{Name: "operator", Groups: []string{"system:admins", "System:Admins", "", "   "}},
 				},
 			},
 		},
@@ -91,14 +93,17 @@ func TestAC_M45_13_RoleMapping(t *testing.T) {
 	}
 	otherNS := mapping.DeepCopy()
 	otherNS.Name, otherNS.Namespace = "other", "other"
+	otherNS.Spec.Issuer = "https://idp.example"
+	otherNS.Spec.Roles = []factoryv1.RoleMappingEntry{{Name: "admin", Groups: []string{"sso-other-only"}}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(mapping, otherNS).Build()
 	mapper := &K8sRoleMapper{Client: c, Namespace: "default"}
 	ctx := context.Background()
 	if got, err := mapper.Roles(ctx, "https://idp.example", []string{"sso-tech-leads"}); err != nil || !reflect.DeepEqual(got, []string{"tech-lead"}) {
 		t.Fatalf("K8sRoleMapper.Roles = %v, %v", got, err)
 	}
-	// Another namespace's mapping does not apply.
-	if got, err := mapper.Roles(ctx, "https://idp.example", []string{"other-only"}); err != nil || got != nil {
+	// Another namespace's mapping (which WOULD grant admin to sso-other-only for the same issuer) does not apply in
+	// this namespace: the list is namespace-scoped. This fails if InNamespace is dropped.
+	if got, err := mapper.Roles(ctx, "https://idp.example", []string{"sso-other-only"}); err != nil || got != nil {
 		t.Fatalf("cross-namespace mapping applied: %v, %v", got, err)
 	}
 	// A mapping changed in the API server is observed on the next call (no restart).

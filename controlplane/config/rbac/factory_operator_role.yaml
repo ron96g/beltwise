@@ -30,6 +30,7 @@ rules:
       - sources
       - modelproviders
       - sandboxprofiles
+      - rolemappings
     verbs: ["get", "list", "watch"]
   # Guarded human-written fields (owner, restart, gate decisions, clarification answers) are written only by the
   # control plane's UI listener (the manager's service account) and enforced by the shipped admission policies.

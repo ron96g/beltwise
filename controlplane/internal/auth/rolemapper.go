@@ -93,7 +93,7 @@ func MapRoles(mappings []factoryv1.RoleMapping, issuer string, groups []string) 
 	}
 	have := make(map[string]struct{}, len(groups))
 	for _, g := range groups {
-		if validMappingName(g, true) {
+		if validMappingName(g) {
 			have[g] = struct{}{}
 		}
 	}
@@ -106,11 +106,11 @@ func MapRoles(mappings []factoryv1.RoleMapping, issuer string, groups []string) 
 			continue
 		}
 		for _, entry := range m.Spec.Roles {
-			if !validMappingName(entry.Name, true) {
+			if !validMappingName(entry.Name) {
 				continue
 			}
 			for _, g := range entry.Groups {
-				if !validMappingName(g, true) {
+				if !validMappingName(g) {
 					continue
 				}
 				if _, ok := have[g]; ok {
@@ -131,14 +131,11 @@ func MapRoles(mappings []factoryv1.RoleMapping, issuer string, groups []string) 
 	return out
 }
 
-// validMappingName rejects empty/blank names and the Kubernetes machine-identity prefix `system:` (defense in depth
-// beside the CRD's CEL validation): such a declaration must never grant authority (ADR-0223).
-func validMappingName(s string, rejectSystem bool) bool {
+// validMappingName rejects empty/blank names and the Kubernetes machine-identity prefix `system:` (case-insensitive;
+// defense in depth beside the CRD's CEL validation): such a declaration must never grant authority (ADR-0223).
+func validMappingName(s string) bool {
 	if strings.TrimSpace(s) == "" {
 		return false
 	}
-	if rejectSystem && strings.HasPrefix(strings.ToLower(s), "system:") {
-		return false
-	}
-	return true
+	return !strings.HasPrefix(strings.ToLower(s), "system:")
 }

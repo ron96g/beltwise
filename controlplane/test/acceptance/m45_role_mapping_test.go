@@ -140,4 +140,30 @@ func TestAC_M45_13_RoleMappingControlsAuthority(t *testing.T) {
 	if decided.Spec.Decision != "approve" || decided.Spec.DecidedBy != e.issuer.URL()+"#dana" {
 		t.Fatalf("decision = %+v, want approve by the real principal", decided.Spec)
 	}
+
+	// The shipped CRD schema rejects invalid declarations at admission: empty/blank names and groups, system:-prefixed
+	// role names and groups (case-insensitively), and a blank issuer — matching the mapper's fail-closed rule.
+	invalid := []struct {
+		name string
+		spec factoryv1.RoleMappingSpec
+	}{
+		{"invalid-empty-name", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "", Groups: []string{"g"}}}}},
+		{"invalid-blank-name", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "   ", Groups: []string{"g"}}}}},
+		{"invalid-empty-groups", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "r", Groups: []string{}}}}},
+		{"invalid-blank-group", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "r", Groups: []string{"   "}}}}},
+		{"invalid-system-role", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "system:masters", Groups: []string{"g"}}}}},
+		{"invalid-system-role-case", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "System:masters", Groups: []string{"g"}}}}},
+		{"invalid-system-group", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "r", Groups: []string{"system:admins"}}}}},
+		{"invalid-system-group-case", factoryv1.RoleMappingSpec{Issuer: "https://idp.example", Roles: []factoryv1.RoleMappingEntry{{Name: "r", Groups: []string{"System:Admins"}}}}},
+		{"invalid-blank-issuer", factoryv1.RoleMappingSpec{Issuer: "   ", Roles: []factoryv1.RoleMappingEntry{{Name: "r", Groups: []string{"g"}}}}},
+	}
+	for _, tc := range invalid {
+		obj := &factoryv1.RoleMapping{
+			ObjectMeta: metav1.ObjectMeta{Name: tc.name, Namespace: "default"},
+			Spec:       tc.spec,
+		}
+		if err := e.client.Create(ctx, obj); err == nil {
+			t.Errorf("RoleMapping %s was accepted, want the CRD schema to reject it", tc.name)
+		}
+	}
 }

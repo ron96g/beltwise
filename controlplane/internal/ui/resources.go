@@ -72,6 +72,8 @@ func browsableKinds() []browsableKind {
 			NewList: func() client.ObjectList { return &factoryv1.ArtifactTypeList{} }, New: func() client.Object { return &factoryv1.ArtifactType{} }},
 		{Kind: "ApprovalPolicy", Plural: "approvalpolicies", Scope: scopeDefinition,
 			NewList: func() client.ObjectList { return &factoryv1.ApprovalPolicyList{} }, New: func() client.Object { return &factoryv1.ApprovalPolicy{} }},
+		{Kind: "RoleMapping", Plural: "rolemappings", Scope: scopeDefinition,
+			NewList: func() client.ObjectList { return &factoryv1.RoleMappingList{} }, New: func() client.Object { return &factoryv1.RoleMapping{} }},
 		// Integrations: the external systems the factory reaches.
 		{Kind: "Repository", Plural: "repositories", Scope: scopeIntegration,
 			NewList: func() client.ObjectList { return &factoryv1.RepositoryList{} }, New: func() client.Object { return &factoryv1.Repository{} }},

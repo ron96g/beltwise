@@ -632,10 +632,23 @@ func TestAC_M45_9_DeploymentAndShippedRBAC(t *testing.T) {
 	if !e.sar("viewer", "default", "get", "feedbacks") {
 		t.Fatalf("viewer must read feedbacks")
 	}
+	// RoleMapping is a readable definition declaration (ADR-0223): viewer and operator read it; neither may write it.
+	if !e.sar("viewer", "default", "get", "rolemappings") || !e.sar("viewer", "default", "list", "rolemappings") {
+		t.Fatalf("viewer must read rolemappings")
+	}
+	if e.sar("viewer", "default", "create", "rolemappings") || e.sar("viewer", "default", "update", "rolemappings") {
+		t.Fatalf("viewer must not write rolemappings")
+	}
 	// Shipped operator role.
 	if !e.sar("operator", "default", "create", "workitems") || !e.sar("operator", "default", "update", "workitems") ||
 		!e.sar("operator", "default", "update", "approvals") {
 		t.Fatalf("operator should write workitems and approvals")
+	}
+	if !e.sar("operator", "default", "get", "rolemappings") || !e.sar("operator", "default", "list", "rolemappings") {
+		t.Fatalf("operator must read rolemappings")
+	}
+	if e.sar("operator", "default", "create", "rolemappings") || e.sar("operator", "default", "update", "rolemappings") {
+		t.Fatalf("operator must not write rolemappings")
 	}
 	// The generated manager role can write the resources it owns (the rendered config/default ServiceAccount).
 	manager := e.managerUser

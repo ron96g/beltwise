@@ -1,6 +1,6 @@
 # ADR-0222: Rivet knows the signed-in user in its page context
 
-- **Status:** Accepted
+- **Status:** Accepted — amended by ADR-0223 (the viewer carries mapped internal `roles` beside raw `groups`; the prompt note matches roles against gate approver roles)
 - **Date:** 2027-01-01
 - **Amends:** ADR-0142 §2 (page context)
 - **Builds on:** ADR-0220 (OIDC identity, `Principal`), ADR-0221 (collaboration keeps identity and owner, no peer threads)

@@ -47,6 +47,7 @@ import {
   IconTemplate,
   IconShieldCheck,
   IconTopologyStar3,
+  IconUsers,
   type Icon,
 } from "@tabler/icons-react";
 import Link from "next/link";
@@ -96,6 +97,7 @@ const NAV: { title: string; entries: NavEntry[] }[] = [
       { label: "Skills", href: "/resources/skills", icon: IconBook, kind: "Skill" },
       { label: "Artifact types", href: "/resources/artifacttypes", icon: IconTemplate, kind: "ArtifactType" },
       { label: "Approval policies", href: "/resources/approvalpolicies", icon: IconShieldCheck, kind: "ApprovalPolicy" },
+      { label: "Role mappings", href: "/resources/rolemappings", icon: IconUsers, kind: "RoleMapping" },
     ],
   },
   {

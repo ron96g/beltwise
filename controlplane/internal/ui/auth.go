@@ -9,11 +9,11 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/auth"
 )
 
-// The UI listener's authentication and authorization seam (ADR-0197 §4, ADR-0220 §1). When an Authenticator is wired
-// (OIDC mode), every request must carry a verified bearer token and every known route/stream is checked by a
-// SubjectAccessReview against the target namespace for the principal's user and groups. When no Authenticator is wired
-// the handler runs in the explicit loopback-only unauthenticated mode: the current single-user behaviour is kept and
-// collaboration (owner assignment) is disabled.
+// The UI listener's authentication and authorization seam (ADR-0197 §4, ADR-0220 §1, ADR-0223). When an Authenticator
+// is wired (OIDC mode), every request must carry a verified bearer token and every known route/stream is checked by a
+// SubjectAccessReview against the target namespace for the principal's user and mapped internal roles (raw IdP groups
+// never authorize). When no Authenticator is wired the handler runs in the explicit loopback-only unauthenticated mode:
+// the current single-user behaviour is kept and collaboration (owner assignment) is disabled.
 
 // permission is the access a route requires: verb on a resource in the target namespace.
 type permission struct {

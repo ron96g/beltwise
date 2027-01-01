@@ -1,6 +1,6 @@
 # ADR-0220: Team collaboration — OIDC identity, one accountable owner, and peer feedback on work items
 
-- **Status:** Accepted (implemented in item M45) — amended by ADR-0221 (peer feedback threads removed; OIDC identity, one owner and gate approvers kept)
+- **Status:** Accepted (implemented in item M45) — amended by ADR-0221 (peer feedback threads removed; OIDC identity, one owner and gate approvers kept) and by ADR-0223 (IdP groups map to internal roles through `RoleMapping` CRs; the `Principal` gains `roles`, which authorize SAR and gate approvers while raw groups stay for display/audit)
 - **Date:** 2027-01-01
 - **Supersedes:** ADR-0056 (owner-led peer feedback, reshaped for v2)
 - **Builds on:** ADR-0197 §4 (OIDC identity and `SubjectAccessReview` scoping, delivered here as T1), ADR-0192 (the
