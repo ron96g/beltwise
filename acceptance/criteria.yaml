@@ -6689,3 +6689,13 @@ criteria:
       - controlplane/test/acceptance/m45_envtest_test.go
       - controlplane/internal/collab/lease_test.go
       - ui/test/acceptance/m45-auth.test.ts
+
+  - id: AC-M45-12
+    milestone: M45
+    statement: >-
+      Rivet's page context and `get_page_context` include the signed-in user (subject, email, display name, groups)
+      derived server-side from the verified console session and used in the prompt note; a client-supplied viewer is
+      ignored and loopback unauthenticated mode has no viewer.
+    status: verified
+    tests:
+      - ui/test/acceptance/rivet.test.ts

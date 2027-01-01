@@ -1,6 +1,6 @@
 # ADR-0142: Rivet, the in-site assistant that can do everything
 
-- **Status:** Accepted — Superseded in part by ADR-0144 (§6)
+- **Status:** Accepted — Superseded in part by ADR-0144 (§6); amended by ADR-0222 (§2 page context carries the signed-in user)
 - **Date:** 2026-11-30
 - **Supersedes in part:** ADR-0107 §5 (the chat may only query and ask); amends ADR-0107 §2/§3
 - **Builds on:** ADR-0107 (assistant-ui, the chat loop behind the model proxy, WebMCP page tools, durable asks),
