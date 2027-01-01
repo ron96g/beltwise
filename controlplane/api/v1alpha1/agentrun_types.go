@@ -211,6 +211,12 @@ type AgentRunStatus struct {
 	// phase of the run.
 	// +optional
 	Phase RunPhase `json:"phase,omitempty"`
+	// FailureClass classifies a stop that did not deliver the result the stage needs (ADR-0178): infrastructure (the
+	// sandbox, backend or workspace failed), agent (the agent did not deliver: step budget, no finish, a declared
+	// output missing or rejected) or human (blocked, waiting on a person). Empty while the run is healthy.
+	// +optional
+	// +kubebuilder:validation:Enum=infrastructure;agent;work;human
+	FailureClass string `json:"failureClass,omitempty"`
 	// change is what the run's export changed relative to its base: counts and the changed paths, never content
 	// (ADR-0153). Absent when the run exported nothing.
 	// +optional

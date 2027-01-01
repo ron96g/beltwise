@@ -1,6 +1,6 @@
 # ADR-0197: Multi-tenancy — a namespace per tenant, OIDC identity, shared definitions with overrides
 
-- **Status:** Proposed
+- **Status:** Proposed — amended by ADR-0223 (OIDC groups map to internal roles; the `SubjectAccessReview` uses mapped internal roles, §4)
 - **Date:** 2026-12-05
 - **Builds on:** AGENTS.md rule 9 (auth-ready, every resource namespaced), ADR-0115/0116 (definition CRDs and
   Kubernetes-backed resolvers), ADR-0132 (secrets as key selectors), ADR-0145 (durable transcripts), ADR-0174 (one

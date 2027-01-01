@@ -66,12 +66,16 @@ test("AC-M40-12: a cited passage reaches the discussion as a quote", async ({ pa
   await panel.locator("[data-discussion-send]").click();
   await expect(panel.locator("[data-quote-chip]")).toHaveCount(0);
   await expect(panel.locator("[data-thread-user] blockquote").last()).toContainText("discussion answer");
-  const turns = await (await request.get(`${STUB}/__test/discussion-turns`)).json();
-  const hello = turns.filter((t: { text: string }) => t.text === "hello").at(-1);
-  expect(hello.quotes[0].source).toContain("(pr-review-report)");
-  const last = turns.filter((t: { text: string }) => t.text === "why is that?").at(-1);
-  expect(last.quotes).toHaveLength(1);
-  expect(last.quotes[0].source).toBe("discussion answer");
+  const turnsOf = async (text: string): Promise<{ text: string; quotes: { text: string; source: string }[] }[]> => {
+    const turns = (await (await request.get(`${STUB}/__test/discussion-turns`)).json()) as { text: string; quotes: { text: string; source: string }[] }[];
+    return turns.filter((t) => t.text === text);
+  };
+  await expect.poll(async () => (await turnsOf("why is that?")).length).toBeGreaterThan(0);
+  const hello = (await turnsOf("hello")).at(-1);
+  expect(hello?.quotes[0]?.source).toContain("(pr-review-report)");
+  const last = (await turnsOf("why is that?")).at(-1);
+  expect(last?.quotes).toHaveLength(1);
+  expect(last?.quotes[0]?.source).toBe("discussion answer");
 });
 
 // AC-M40-13: New conversation (confirmed) clears the panel to a fresh conversation; earlier messages are kept and noted.

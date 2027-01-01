@@ -52,6 +52,32 @@ export interface ItemSummary {
   lastCheck?: CheckSummary;
   /** The phase of the item's current stage in its workflow (the board's neutral badge, ADR-0194); absent when unknown. */
   workflowPhase?: string;
+  /** The one accountable human (ADR-0220 §2); absent until claimed. */
+  owner?: PrincipalSnapshot;
+  /** The audited ownership history, oldest first. */
+  ownerHistory?: OwnershipChange[];
+}
+
+/** A human's identity as the OIDC provider asserted it (ADR-0220 §2): a snapshot, not a User kind. */
+export interface PrincipalSnapshot {
+  issuer: string;
+  subject: string;
+  email?: string;
+  displayName?: string;
+}
+
+/** One audited ownership change on an item (ADR-0220 §2). */
+export interface OwnershipChange {
+  action: string;
+  from?: PrincipalSnapshot;
+  to: PrincipalSnapshot;
+  actor: string;
+  at?: string;
+}
+
+/** What the caller may do on an item (ADR-0220 §4). */
+export interface PermissionsSummary {
+  canWrite: boolean;
 }
 
 /** The pull request an item opened (ADR-0161): its number, link, branch, pushed head and last observed state. */
@@ -241,6 +267,51 @@ export interface ItemDetail {
   artifactTypes?: Record<string, ArtifactTypeSummary>;
   /** The item's failed live children and their reasons (ADR-0133 §6). */
   failures?: FailureSummary[];
+  /** Whether owner assignment is enabled (false in loopback unauthenticated mode). */
+  collaboration?: boolean;
+  /** What the caller may do on the item (ADR-0220 §4). */
+  permissions?: PermissionsSummary;
+  /** The authenticated caller (absent in loopback mode). */
+  principal?: PrincipalSnapshot;
+  /** The item's recovery budget, history, last human stop and newest stall (ADR-0178). */
+  recovery?: RecoverySummary;
+}
+
+/** One automatic recovery action the engine took (ADR-0178). */
+export interface RecoveryEntrySummary {
+  run?: string;
+  stage?: string;
+  step?: string;
+  unit?: string;
+  attempt?: number;
+  class: string;
+  reason?: string;
+  action?: string;
+  at?: string;
+}
+
+/** The stop that last blocked the item for a human: class, reason and resuming action (ADR-0178). */
+export interface RecoveryStopSummary {
+  class: string;
+  reason?: string;
+  action?: string;
+  at?: string;
+}
+
+/** The newest stall the engine detected and handled (ADR-0178). */
+export interface StallSummary {
+  reason: string;
+  class: string;
+  action?: string;
+  at?: string;
+}
+
+/** The item's recovery budget, history, last human stop and newest stall (ADR-0178). */
+export interface RecoverySummary {
+  used: number;
+  history?: RecoveryEntrySummary[];
+  lastStop?: RecoveryStopSummary;
+  stall?: StallSummary;
 }
 
 /** One inline note a human left on an artifact version (ADR-0123). */
@@ -631,6 +702,28 @@ export interface RestartResult {
  * (`/api/ui/...`), which forwards the POST to the control-plane UI listener (ADR-0133). It writes only the item's
  * `spec.restart`; the engine handles it.
  */
+export interface RetryResult {
+  id: string;
+  unit?: string;
+  step?: string;
+}
+
+/**
+ * Requests a retry of one Unit (and its downstream Units) or one failed step (ADR-0178 §2) through the same-origin
+ * write seam (`/api/ui/api/v1/workitems/{name}/retry`); the route writes only `spec.retry` and the engine handles it.
+ */
+export async function retryItem(name: string, target: { unit?: string; step?: string }): Promise<RetryResult> {
+  const res = await fetch(`/api/ui/api/v1/workitems/${encodeURIComponent(name)}/retry`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(target),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await errorMessage(res, `POST retry -> ${res.status}`));
+  }
+  return (await res.json()) as RetryResult;
+}
+
 export async function restartItem(name: string, stage?: string, step?: string): Promise<RestartResult> {
   const res = await fetch(`/api/ui/api/v1/workitems/${encodeURIComponent(name)}/restart`, {
     method: "POST",

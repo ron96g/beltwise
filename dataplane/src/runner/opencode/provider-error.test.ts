@@ -18,6 +18,7 @@ test("AC-C5-4: classifyProviderError tells a terminal provider error from a tran
     },
   });
   assert.equal(terminal.transient, false);
+  assert.equal(terminal.failureClass, "infrastructure");
   assert.match(terminal.message, /insufficient credits/);
 
   // A 429 wrapped as the proxy's 502 with a short Retry-After is a transient blip: the run retries it in the pod.

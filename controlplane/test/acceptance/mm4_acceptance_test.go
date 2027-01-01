@@ -337,6 +337,7 @@ func TestAC_MM4_6_JudgeSeesEveryFamily(t *testing.T) {
 	if len(names) != 8 || !slices.Contains(names, "branch-findings-security-openai") {
 		t.Fatalf("judge inputs = %v", names)
 	}
+	deleteJudgeReports(t, rig.c)
 
 	publish := (&tools.ArtifactPublisher{Client: rig.c, Types: artifactResolver(rig.c), Namespace: "default",
 		Validators: map[string]tools.ArtifactValidator{"pr-review-report": &fanout.Validator{Client: rig.c}},

@@ -49,7 +49,7 @@ func (s *Syncer) Sync(ctx context.Context, sourceName string) (created, updated 
 		ns = "default"
 	}
 	for _, it := range items {
-		c, u, err := s.reconcileItem(ctx, src, ns, it, false)
+		_, c, u, err := s.reconcileItem(ctx, src, ns, it, false, true)
 		if err != nil {
 			return created, updated, err
 		}
@@ -59,41 +59,47 @@ func (s *Syncer) Sync(ctx context.Context, sourceName string) (created, updated 
 	return created, updated, nil
 }
 
-// reconcileItem creates or updates one item's WorkItem (ADR-0104 §4, ADR-0141 §1). On create the item is pinned at the
-// fetched revision. On a re-sync the title and description follow the source, and the observed upstream state (the
-// latest revision and update time) is recorded in spec.upstream — but spec.revision never moves: a running review keeps
-// the commit it was pinned to until a human re-reviews at the latest revision. touch also refreshes the observed time
-// when nothing changed (an explicit per-item refresh); a plain sync writes only on a change, so polling makes no churn.
-func (s *Syncer) reconcileItem(ctx context.Context, src Source, ns string, it Item, touch bool) (created, updated int, err error) {
+// reconcileItem creates or updates one item's WorkItem (ADR-0104 §4, ADR-0141 §1) and returns the object the write
+// observed (with the server's current resourceVersion). On create the item is pinned at the fetched revision. On a
+// re-sync the title and description follow the source, and the observed upstream state (the latest revision and update
+// time) is recorded in spec.upstream — but spec.revision never moves: a running review keeps the commit it was pinned
+// to until a human re-reviews at the latest revision. touch also refreshes the observed time when nothing changed (an
+// explicit per-item refresh); a plain sync writes only on a change, so polling makes no churn.
+func (s *Syncer) reconcileItem(ctx context.Context, src Source, ns string, it Item, touch, create bool) (*factoryv1alpha1.WorkItem, int, int, error) {
 	name := workItemName(src.Name, it.ExternalID)
 	desired := s.spec(src, ns, it)
 	var existing factoryv1alpha1.WorkItem
 	getErr := s.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &existing)
 	switch {
 	case apierrors.IsNotFound(getErr):
+		if !create {
+			// A per-item refresh is update-only: the item disappeared after Refresh's first read, so fail as not
+			// found rather than recreating it (ADR-0186 §2).
+			return nil, 0, 0, apierrors.NewNotFound(factoryv1alpha1.GroupVersion.WithResource("workitems").GroupResource(), name)
+		}
 		item := &factoryv1alpha1.WorkItem{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: desired}
 		if err := s.Client.Create(ctx, item); err != nil {
 			if apierrors.IsAlreadyExists(err) {
-				return 0, 0, nil // a concurrent sync won; enqueuing is idempotent
+				return nil, 0, 0, nil // a concurrent sync won; enqueuing is idempotent
 			}
-			return 0, 0, err
+			return nil, 0, 0, err
 		}
-		return 1, 0, nil
+		return item, 1, 0, nil
 	case getErr != nil:
-		return 0, 0, getErr
+		return nil, 0, 0, getErr
 	}
 	contentChanged := existing.Spec.Title != desired.Title || existing.Spec.Description != desired.Description
 	upstreamChanged := !sameUpstream(existing.Spec.Upstream, desired.Upstream)
 	if !contentChanged && !upstreamChanged && !touch {
-		return 0, 0, nil // unchanged: a re-sync is a no-op
+		return &existing, 0, 0, nil // unchanged: a re-sync is a no-op
 	}
 	existing.Spec.Title = desired.Title
 	existing.Spec.Description = desired.Description
 	existing.Spec.Upstream = desired.Upstream
 	if err := s.Client.Update(ctx, &existing); err != nil {
-		return 0, 0, err
+		return nil, 0, 0, err
 	}
-	return 0, 1, nil
+	return &existing, 0, 1, nil
 }
 
 // sameUpstream compares the observed state, ignoring when it was observed.
@@ -119,13 +125,26 @@ type RefreshResult struct {
 	Latest *factoryv1alpha1.UpstreamState
 	// Changed reports whether the source's revision differs from the pinned one.
 	Changed bool
+	// Item is the WorkItem as written by the refresh, with its current resourceVersion, so a re-pin can patch from
+	// the observed object rather than a possibly lagging cached read (ADR-0186 §1).
+	Item *factoryv1alpha1.WorkItem
 }
 
 // ErrNotSynced reports an item that has no source to refresh from (a manual item).
 var ErrNotSynced = fmt.Errorf("the item was not synced from a source")
 
+// ErrSourceUnavailable reports an item whose source definition could not be resolved (e.g. a deleted Source). It is
+// an upstream failure, never a missing WorkItem (ADR-0186 §2).
+var ErrSourceUnavailable = fmt.Errorf("the item's source could not be resolved")
+
+// ErrNotListed reports a per-item refresh through a source fetch that did not list the item: it must fail closed
+// rather than leave a stored upstream state in place (ADR-0186 §2).
+var ErrNotListed = fmt.Errorf("the source no longer lists the item")
+
 // Refresh re-fetches one item from its source (ADR-0141 §2): through the connector's ItemGetter when it has one, else
-// by syncing the whole source. It records the observed upstream state and never moves spec.revision.
+// by fetching the source's items for it. It records the observed upstream state and never moves spec.revision. It
+// returns the WorkItem the refresh wrote, with its current resourceVersion. A per-item refresh is update-only: an item
+// that disappears during the fetch is reported not found, never recreated.
 func (s *Syncer) Refresh(ctx context.Context, ns, name string) (RefreshResult, error) {
 	var item factoryv1alpha1.WorkItem
 	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &item); err != nil {
@@ -136,28 +155,50 @@ func (s *Syncer) Refresh(ctx context.Context, ns, name string) (RefreshResult, e
 	}
 	src, err := s.Sources.Resolve(ctx, item.Spec.SourceRef.Name)
 	if err != nil {
-		return RefreshResult{}, err
+		return RefreshResult{}, fmt.Errorf("%w: %v", ErrSourceUnavailable, err)
 	}
 	fetcher, ok := s.Connectors.Fetcher(src.Type)
 	if !ok {
 		return RefreshResult{}, ErrNotSynced
 	}
+	var observed *factoryv1alpha1.WorkItem
 	if getter, ok := fetcher.(ItemGetter); ok {
 		it, err := getter.Get(ctx, src, item.Spec.ExternalRef.ID)
 		if err != nil {
 			return RefreshResult{}, fmt.Errorf("fetch %s #%s: %w", src.Name, item.Spec.ExternalRef.ID, err)
 		}
-		if _, _, err := s.reconcileItem(ctx, src, ns, it, true); err != nil {
+		observed, _, _, err = s.reconcileItem(ctx, src, ns, it, true, false)
+		if err != nil {
 			return RefreshResult{}, err
 		}
-	} else if _, _, err := s.Sync(ctx, src.Name); err != nil {
-		return RefreshResult{}, err
+	} else {
+		// A connector without ItemGetter has no per-item read: fetch the source's items and refresh the one for this
+		// WorkItem. A fetch that does not list it (or a reconcile that wrote nothing) must fail closed rather than
+		// leave the stored upstream revision in place to be re-pinned.
+		items, err := fetcher.Fetch(ctx, src)
+		if err != nil {
+			return RefreshResult{}, fmt.Errorf("fetch %q: %w", src.Name, err)
+		}
+		found := false
+		for _, it := range items {
+			if it.ExternalID != item.Spec.ExternalRef.ID {
+				continue
+			}
+			found = true
+			if observed, _, _, err = s.reconcileItem(ctx, src, ns, it, true, false); err != nil {
+				return RefreshResult{}, err
+			}
+			break
+		}
+		if !found {
+			return RefreshResult{}, fmt.Errorf("source %q no longer lists item %q: %w", src.Name, item.Spec.ExternalRef.ID, ErrNotListed)
+		}
 	}
-	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &item); err != nil {
-		return RefreshResult{}, err
+	if observed == nil {
+		return RefreshResult{}, fmt.Errorf("the refresh did not observe the item: %w", ErrNotListed)
 	}
-	out := RefreshResult{Revision: item.Spec.Revision, Latest: item.Spec.Upstream}
-	out.Changed = item.Spec.Upstream != nil && item.Spec.Upstream.Revision != "" && item.Spec.Upstream.Revision != item.Spec.Revision
+	out := RefreshResult{Revision: observed.Spec.Revision, Latest: observed.Spec.Upstream, Item: observed}
+	out.Changed = observed.Spec.Upstream != nil && observed.Spec.Upstream.Revision != "" && observed.Spec.Upstream.Revision != observed.Spec.Revision
 	return out, nil
 }
 

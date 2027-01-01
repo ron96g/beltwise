@@ -273,7 +273,7 @@ func (r *bwrapRun) Poll(context.Context) (runtime.RunResult, bool, error) {
 	if pidAlive(r.runDir) {
 		return runtime.RunResult{}, false, nil
 	}
-	return runtime.RunResult{Status: runtime.RunFailed, Message: "run interrupted"}, true, nil
+	return runtime.RunResult{Status: runtime.RunFailed, Message: "run interrupted", FailureClass: runtime.FailureInfrastructure}, true, nil
 }
 
 // Events returns the runtime-reported events the runner wrote.
@@ -320,6 +320,9 @@ func parseResult(data []byte) runtime.RunResult {
 	var res struct {
 		Status  string `json:"status"`
 		Message string `json:"message"`
+		// FailureClass is the data plane's classification of a failed run (ADR-0178): infrastructure (the sandbox,
+		// backend or provider failed) or agent (the agent did not deliver).
+		FailureClass string `json:"failureClass"`
 		// Outcome is the structured verdict the run reported in its accepted finish payload (ADR-0117 §3); the
 		// controller writes it to status.result.outcome, which a decision/step gate routes on.
 		Outcome string          `json:"outcome"`
@@ -332,13 +335,14 @@ func parseResult(data []byte) runtime.RunResult {
 		} `json:"artifacts"`
 	}
 	if err := json.Unmarshal(data, &res); err != nil {
-		return runtime.RunResult{Status: runtime.RunFailed, Message: "bad result: " + err.Error()}
+		return runtime.RunResult{Status: runtime.RunFailed, Message: "bad result: " + err.Error(), FailureClass: runtime.FailureInfrastructure}
 	}
 	out := runtime.RunResult{
-		Status:  runtime.RunStatus(res.Status),
-		Message: res.Message,
-		Outcome: res.Outcome,
-		Finish:  res.Finish,
+		Status:       runtime.RunStatus(res.Status),
+		Message:      res.Message,
+		Outcome:      res.Outcome,
+		Finish:       res.Finish,
+		FailureClass: res.FailureClass,
 	}
 	for _, a := range res.Artifacts {
 		out.Artifacts = append(out.Artifacts, runtime.Artifact{Type: a.Type, Format: a.Format, Content: a.Content})

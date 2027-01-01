@@ -80,10 +80,12 @@ func (r *WorkItemReconciler) finish(ctx context.Context, item *factoryv1.WorkIte
 		if m.Status.Phase != factoryv1.OutboxDelivered {
 			item.Status.Phase = phaseWaiting
 			item.Status.Message = fmt.Sprintf("waiting for publication %s (%s) to be delivered", m.Name, m.Spec.Action)
+			setWaiting(item, "publication", item.Status.Stage, "", "")
 			return r.updateStatus(ctx, item)
 		}
 	}
 	item.Status.Phase = phaseDone
 	item.Status.Message = message
+	clearWaiting(item)
 	return r.updateStatus(ctx, item)
 }

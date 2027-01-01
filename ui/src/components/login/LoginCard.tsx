@@ -1,21 +1,23 @@
 "use client";
 
-// The sign-in card (ADR-0192 §3). Authentication is not implemented yet (AGENTS.md rule 9): the form checks nothing and
-// sends the credentials nowhere — submitting only enters the console. Real sign-in replaces `onSubmit` behind a
-// `Principal` when auth lands.
+// The sign-in card (ADR-0192 §3, ADR-0220 §1). With OIDC configured, signing in starts the authorization-code + PKCE
+// flow at the console server (`/api/auth/login`), which keeps the event scene and timeline unchanged; in the explicit
+// loopback unauthenticated mode the form remains the single-user stub that enters the console without identity.
 
 import { Button, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
 import { IconTopologyStar3 } from "@tabler/icons-react";
-import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 
+import { loginDestination } from "../../lib/auth/config";
 import styles from "./login.module.css";
 
-export function LoginCard() {
-  const router = useRouter();
+export function LoginCard({ authMode = "loopback" }: { authMode?: "oidc" | "loopback" }) {
+  const oidc = authMode === "oidc";
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    router.push("/");
+    if (typeof window !== "undefined") {
+      window.location.assign(loginDestination(authMode));
+    }
   };
 
   return (
@@ -30,27 +32,31 @@ export function LoginCard() {
             Sign in to the console
           </Text>
         </Stack>
-        <TextInput
-          label="Email"
-          type="email"
-          name="email"
-          autoComplete="username"
-          placeholder="you@example.com"
-          classNames={{ label: styles.label, input: styles.input }}
-          data-autofocus
-        />
-        <PasswordInput
-          label="Password"
-          name="password"
-          autoComplete="current-password"
-          placeholder="••••••••"
-          classNames={{ label: styles.label, input: styles.input, innerInput: styles.innerInput }}
-        />
+        {oidc ? null : (
+          <>
+            <TextInput
+              label="Email"
+              type="email"
+              name="email"
+              autoComplete="username"
+              placeholder="you@example.com"
+              classNames={{ label: styles.label, input: styles.input }}
+              data-autofocus
+            />
+            <PasswordInput
+              label="Password"
+              name="password"
+              autoComplete="current-password"
+              placeholder="••••••••"
+              classNames={{ label: styles.label, input: styles.input, innerInput: styles.innerInput }}
+            />
+          </>
+        )}
         <Button type="submit" fullWidth size="md" className={styles.submit}>
           Sign in
         </Button>
         <Text size="xs" ta="center" className={styles.note}>
-          Sign-in is not enforced yet: any credentials enter the console.
+          {oidc ? "You will be redirected to your identity provider." : "Sign-in is not enforced yet: any credentials enter the console."}
         </Text>
       </Stack>
     </form>

@@ -35,8 +35,12 @@ test("AC-M33-9: the popover streams an explanation and the run inspector lists i
   await popover.getByRole("textbox").fill("Why is this blocking?");
   const res = page.waitForResponse((r) => r.url().endsWith("/api/explain"));
   await popover.getByRole("button", { name: /^Ask(?! in discussion)/ }).click();
-  expect((await res).headers()["content-type"]).toContain("text/plain");
+  const response = await res;
+  expect(response.headers()["content-type"]).toContain("text/plain");
   await expect(popover.locator("[data-ask-answer]")).toHaveText("The agent explains: Why is this blocking?");
+  // The stream closes only after the explanation is recorded (the answer write completes); wait for that before the
+  // run inspector reads the item, so the assertion does not race the server-side answer write.
+  await response.text();
   const after = await (await request.get(`${STUB}/api/v1/workitems/explain-item`)).json();
   expect(after.runs.length).toBe(runsBefore);
   expect(after.explanations.find((e: { via: string }) => e.via === "popover")).toMatchObject({ phase: "Answered", question: "Why is this blocking?" });
@@ -46,7 +50,8 @@ test("AC-M33-9: the popover streams an explanation and the run inspector lists i
   await page.getByRole("button", { name: "Close chat" }).click();
 
   await page.locator("[data-action-required]").getByText("produced by explain-item-analyze-review-change-r1").first().click();
-  const ex = page.getByRole("dialog").locator("[data-explanation]").last();
+  // Several specs ask the same stub item in parallel (AC-M33-10 asks through Rivet); pick this test's popover one.
+  const ex = page.getByRole("dialog").locator("[data-explanation]").filter({ hasText: "via popover" }).last();
   await expect(ex).toContainText("Q: Why is this blocking?");
   await expect(ex).toContainText("The agent explains: Why is this blocking?");
   await expect(ex).toContainText("console (unauthenticated) via popover");

@@ -141,7 +141,7 @@ export class OpenCodeRunner implements Runner {
       // A provider failure that survived the bounded in-pod retries (or was terminal at once) ends the run with the
       // provider's own message, so the item stops visibly instead of waiting (ADR-0201).
       await this.note(emit, `run failed: ${outcome.error.message}`);
-      return { status: "failed", message: outcome.error.message };
+      return { status: "failed", message: outcome.error.message, failureClass: outcome.error.failureClass };
     }
 
     if (!accepted) {

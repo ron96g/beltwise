@@ -42,6 +42,38 @@ type ExternalRef struct {
 	URL string `json:"url,omitempty"`
 }
 
+// PrincipalSnapshot is a human's identity as the OIDC provider asserted it (ADR-0220 §2). It is a snapshot, not a
+// reference to a User kind: the IdP is the directory and the snapshot survives a user's later departure.
+type PrincipalSnapshot struct {
+	// Issuer is the OIDC issuer that asserted the identity.
+	// +kubebuilder:validation:MinLength=1
+	Issuer string `json:"issuer"`
+	// Subject is the identity's immutable subject claim in that issuer.
+	// +kubebuilder:validation:MinLength=1
+	Subject string `json:"subject"`
+	// Email is the identity's email claim, when provided.
+	// +optional
+	Email string `json:"email,omitempty"`
+	// DisplayName is the identity's display name, when provided.
+	// +optional
+	DisplayName string `json:"displayName,omitempty"`
+}
+
+// OwnershipChange is one audited ownership change on a WorkItem (ADR-0220 §2), written by the controller into status.
+type OwnershipChange struct {
+	// Action is claim, assign or transfer.
+	Action string `json:"action"`
+	// From is the previous owner, when there was one.
+	// +optional
+	From *PrincipalSnapshot `json:"from,omitempty"`
+	// To is the new owner.
+	To PrincipalSnapshot `json:"to"`
+	// Actor is the authenticated principal that made the change.
+	Actor string `json:"actor"`
+	// At is when the change was observed.
+	At metav1.Time `json:"at"`
+}
+
 // WorkItemSpec defines the desired state of WorkItem. Written by humans and sync.
 type WorkItemSpec struct {
 	// Title of the item.
@@ -79,6 +111,126 @@ type WorkItemSpec struct {
 	// the engine handles each id exactly once (status.restartHandled).
 	// +optional
 	Restart *RestartRequest `json:"restart,omitempty"`
+	// Owner is the one accountable human for the item (ADR-0220 §2), a typed principal snapshot. Manual items default
+	// to their authenticated creator; synced and existing items stay unassigned until an authorized human claims
+	// them. Ownership is never a Kubernetes ownerReference and grants neither namespace access nor approver roles.
+	// +optional
+	Owner *PrincipalSnapshot `json:"owner,omitempty"`
+	// Retry asks the engine to retry one Unit or one failed step (ADR-0178 §2). A human writes it through the console;
+	// the engine handles each id exactly once (status.retryHandled).
+	// +optional
+	Retry *RetryRequest `json:"retry,omitempty"`
+}
+
+// RetryRequest is a human's request to retry the smallest unit: one Unit (and the Units downstream of it) or one
+// failed step of the item's current stage (ADR-0178 §2).
+// +kubebuilder:validation:XValidation:rule="(has(self.unit) ? 1 : 0) + (has(self.step) ? 1 : 0) == 1",message="retry names exactly one of unit or step"
+type RetryRequest struct {
+	// ID identifies the request; a new id is a new retry.
+	// +kubebuilder:validation:MinLength=1
+	ID string `json:"id"`
+	// Unit is the Unit id to retry; its downstream Units are retried too.
+	// +optional
+	Unit string `json:"unit,omitempty"`
+	// Step is the step of the current stage to retry.
+	// +optional
+	Step string `json:"step,omitempty"`
+}
+
+// RecoveryEntry is one automatic recovery action the engine took (ADR-0178): an infrastructure retry, an agent
+// re-attempt or a stall recovery.
+type RecoveryEntry struct {
+	// Run is the stopped run (or a deterministic stall key) this entry accounts for; an entry is idempotent per run.
+	// +optional
+	Run     string `json:"run,omitempty"`
+	Stage   string `json:"stage,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Unit    string `json:"unit,omitempty"`
+	Attempt int32  `json:"attempt,omitempty"`
+	// Class is infrastructure, agent, work or human.
+	Class string `json:"class"`
+	// Reason is why the stop happened.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// Action is what the engine did (e.g. infrastructure-retry, agent-attempt, stall-restart, check-retry).
+	// +optional
+	Action string `json:"action,omitempty"`
+	// At is when the action was recorded.
+	// +optional
+	At *metav1.Time `json:"at,omitempty"`
+}
+
+// RecoveryStop records the classified stop that last stopped the item for a human (ADR-0178 §1).
+type RecoveryStop struct {
+	// Class is the failure class: human when the item waits on a person.
+	Class  string `json:"class"`
+	Reason string `json:"reason,omitempty"`
+	Action string `json:"action,omitempty"`
+	// +optional
+	At *metav1.Time `json:"at,omitempty"`
+}
+
+// UnitRetryStatus records the round a human Unit retry entered (ADR-0178 §2).
+type UnitRetryStatus struct {
+	// Round is the stage-visit round the retry entered.
+	Round int32 `json:"round"`
+}
+
+// UnitRedoStatus is the persisted review redo set of a Unit stage visit (ADR-0179 §3, ADR-0178 §2).
+type UnitRedoStatus struct {
+	// Stage is the Unit stage the redo applies to.
+	Stage string `json:"stage"`
+	// Round is the stage-visit round the redo applies to.
+	Round int32 `json:"round"`
+	// ReportType is the ArtifactType of the triggering review report delivered to each redo attempt.
+	// +optional
+	ReportType string `json:"reportType,omitempty"`
+	// Units are the Unit ids to redo in this visit.
+	// +optional
+	Units []string `json:"units,omitempty"`
+}
+
+// WaitState is the typed state of an item waiting for a child (ADR-0178 §3).
+type WaitState struct {
+	// Kind is agent, step, unit, check, workspace, approval, clarification or publication.
+	Kind string `json:"kind"`
+	// Stage and Round identify the stage visit the wait belongs to.
+	Stage string `json:"stage,omitempty"`
+	Round int32  `json:"round,omitempty"`
+	// Step and Unit name the child when the wait is for one.
+	// +optional
+	Step string `json:"step,omitempty"`
+	// +optional
+	Unit string `json:"unit,omitempty"`
+}
+
+// StallRecord is the newest stall the engine detected and handled (ADR-0178 §3).
+type StallRecord struct {
+	// Reason says what was missing (a missing output or a missing child).
+	Reason string `json:"reason"`
+	// Class is the classification the stall was handled as (agent or infrastructure, or human when it exhausted).
+	Class  string `json:"class"`
+	Action string `json:"action,omitempty"`
+	// +optional
+	At *metav1.Time `json:"at,omitempty"`
+}
+
+// RecoveryStatus is the item's recovery state (ADR-0178): the automatic recovery budget used and its history, the last
+// stop that blocked it for a human, and the newest stall detected.
+type RecoveryStatus struct {
+	// Used is the number of automatic recovery actions (retries and agent attempts) consumed from the item's budget.
+	// +optional
+	Used int32 `json:"used,omitempty"`
+	// History records the automatic recovery actions, oldest first (bounded).
+	// +optional
+	// +kubebuilder:validation:MaxItems=50
+	History []RecoveryEntry `json:"history,omitempty"`
+	// LastStop is the stop that last blocked the item for a human, with its class, reason and resuming action.
+	// +optional
+	LastStop *RecoveryStop `json:"lastStop,omitempty"`
+	// Stall is the newest stall the engine detected (ADR-0178 §3).
+	// +optional
+	Stall *StallRecord `json:"stall,omitempty"`
 }
 
 // UpstreamState is what the source last reported for the item (ADR-0141).
@@ -231,6 +383,25 @@ type WorkItemStatus struct {
 	// restartHandled is the id of the last spec.restart the engine handled (ADR-0133).
 	// +optional
 	RestartHandled string `json:"restartHandled,omitempty"`
+	// retryHandled is the id of the last spec.retry the engine handled (ADR-0178 §2).
+	// +optional
+	RetryHandled string `json:"retryHandled,omitempty"`
+	// recovery is the item's recovery budget, history, last human stop and newest stall (ADR-0178).
+	// +optional
+	Recovery *RecoveryStatus `json:"recovery,omitempty"`
+	// unitRetry marks a round entered by a human Retry of one Unit (ADR-0178 §2): the transposed target Unit was
+	// superseded for this round, so the normal Unit ledger applies (other ready Units are kept, not treated as a review
+	// re-entry that redoes every Unit).
+	// +optional
+	UnitRetry *UnitRetryStatus `json:"unitRetry,omitempty"`
+	// unitRedo is the set of Units a review re-entry of the Unit stage is redoing (ADR-0179 §3), persisted so a human
+	// Retry during the redo keeps the remaining set and the triggering report (ADR-0178 §2).
+	// +optional
+	UnitRedo *UnitRedoStatus `json:"unitRedo,omitempty"`
+	// waiting is the typed wait state the engine last entered (ADR-0178 §3): the stall check derives a missing child
+	// from this, never from message text. Cleared when the item moves on.
+	// +optional
+	Waiting *WaitState `json:"waiting,omitempty"`
 	// message explains the current state.
 	// +optional
 	Message string `json:"message,omitempty"`
@@ -238,6 +409,9 @@ type WorkItemStatus struct {
 	// it alone. The board orders by it.
 	// +optional
 	LastActivityAt *metav1.Time `json:"lastActivityAt,omitempty"`
+	// ownerHistory is the audited history of ownership changes (ADR-0220 §2), newest last.
+	// +optional
+	OwnerHistory []OwnershipChange `json:"ownerHistory,omitempty"`
 	// conditions represent the current state of the WorkItem resource.
 	// +listType=map
 	// +listMapKey=type

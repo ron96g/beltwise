@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/collab"
 	"github.com/ron96g/beltwise/controlplane/internal/decisions"
 	"github.com/ron96g/beltwise/controlplane/internal/ui"
 )
@@ -20,10 +21,17 @@ import (
 // Gates writes decisions and answers.
 type Gates struct {
 	Client client.Client
+	// Lock is the collaboration lock shared with ownership changes, so a gate decision and an ownership transfer
+	// serialize (the check and the write are one critical section). Optional.
+	Lock *collab.Mutex
 }
 
 // Decide records an approve/reject on an open, live Approval of the item's current gate.
 func (g *Gates) Decide(ctx context.Context, namespace, name string, d ui.Decision) error {
+	if g.Lock != nil {
+		g.Lock.Lock()
+		defer g.Lock.Unlock()
+	}
 	var a factoryv1.Approval
 	if err := g.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &a); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -43,6 +51,22 @@ func (g *Gates) Decide(ctx context.Context, namespace, name string, d ui.Decisio
 	for _, c := range d.CheckedCriteria {
 		if !contains(a.Spec.Criteria, c) {
 			return fmt.Errorf("criterion %q is not one of the gate's criteria: %w", c, ui.ErrInvalid)
+		}
+	}
+	// Role-based gate approvers are enforced (ADR-0220 §1, ADR-0223): a collaborator whose mapped internal roles do
+	// not include one of the gate's approver roles cannot decide, and ownership alone grants no gate authority.
+	if d.EnforceApprovers && len(a.Spec.Approvers) > 0 {
+		allowed := false
+		for _, role := range a.Spec.Approvers {
+			for _, r := range d.Roles {
+				if strings.EqualFold(r, role) {
+					allowed = true
+				}
+			}
+		}
+		if !allowed {
+			return fmt.Errorf("your roles %v do not include an approver role of gate %q (%v): %w",
+				d.Roles, a.Spec.Stage, a.Spec.Approvers, ui.ErrForbidden)
 		}
 	}
 	a.Spec.Decision = d.Decision

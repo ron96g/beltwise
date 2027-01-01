@@ -1,2 +1,3 @@
 resources:
   - approvalpolicy-coverage.yaml
+  - collaboration-fields.yaml

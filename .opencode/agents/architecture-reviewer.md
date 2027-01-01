@@ -5,7 +5,7 @@ description: >-
   observed-vs-reported recording, Mermaid, MVP scope, refactoring). Use at the end of each milestone item and for any
   non-trivial change.
 mode: subagent
-model: github-copilot/claude-opus-5.5
+model: openrouter/anthropic/claude-opus-5.6
 color: "#7c5cff"
 steps: 40
 permissions:

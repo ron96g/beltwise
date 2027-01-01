@@ -66,7 +66,7 @@ export function attemptLabel(u: { attempt?: number; maxAttempts?: number; failed
 
 /** nowLines is the Now strip: what runs or is queued, else what waits for a human. */
 export function nowLines(
-  detail: Pick<ItemDetail, "item" | "activity" | "staleAfterSeconds"> & Partial<Pick<ItemDetail, "clarifications" | "outbox">>,
+  detail: Pick<ItemDetail, "item" | "activity" | "staleAfterSeconds"> & Partial<Pick<ItemDetail, "clarifications" | "outbox" | "recovery">>,
   now: number | null = Date.now()): NowLine[] {
   const staleAfter = detail.staleAfterSeconds && detail.staleAfterSeconds > 0 ? detail.staleAfterSeconds : 300;
   const lines = (detail.activity ?? []).map((a) => activityLine(a, now, staleAfter));
@@ -79,6 +79,12 @@ export function nowLines(
   if (blocked) {
     const text = blocked.cause === "clarification" ? "waiting for you: answers (see Action required)" : `blocked — ${blocked.remedy.replace(/\.$/, "")} (see Action required)`;
     lines.push({ key: "waiting", text, tone: "waiting" });
+  }
+  // A stall the engine detected and handled (ADR-0178 §3): shown on the Now strip until the item is terminal.
+  const stall = detail.recovery?.stall;
+  if (stall && phase !== "Done" && phase !== "Closed" && phase !== "Failed") {
+    const action = stall.action ? ` — ${stall.action}` : "";
+    lines.push({ key: "stalled", text: `stalled (${stall.class}): ${stall.reason}${action}`, tone: "waiting" });
   }
   return lines;
 }

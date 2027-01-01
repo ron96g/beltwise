@@ -149,6 +149,63 @@ except where `bwrap` is selected and the host-side helpers in the `bwrap` column
 
 ---
 
+## 4a. Console identity, ownership and scoped collaboration (ADR-0220, amended by ADR-0221, ADR-0223)
+
+Team collaboration turns the console into an authenticated, namespace-scoped surface. What is enforced today:
+
+- **OIDC sign-in (code + PKCE, S256):** the console server runs the flow, keeps the ID token in a server-side session
+  behind an `HttpOnly` cookie (`Secure` behind HTTPS / `X-Forwarded-Proto: https`), redirects unauthenticated console
+  routes to `/login`, and logs out by clearing the session. The authorization request's `state` is bound to the browser
+  with an `HttpOnly` pending cookie and the ID token must echo the per-login `nonce` (login CSRF and replay are
+  refused); `next` only accepts a local single-slash path.
+- **Token verification on the UI listener:** JWKS (issuer, audience, expiry; RSA/EC/Ed25519; keys refreshed on a TTL,
+  JWKS size bounded) builds a `Principal {issuer, subject, email, groups, roles}`. The runtime-facing listener is
+  unchanged (run-scoped tokens, never OIDC). Kubernetes `system:` subjects, raw groups and mapped roles are refused
+  before authorization; no route is authorized without an authorizer.
+- **IdP groups map to internal roles (ADR-0223):** the IdP owns its group names and the factory cannot control them,
+  so raw OIDC `groups` never authorize anything. Namespaced `RoleMapping` definition CRs (`spec.issuer` matching the
+  token issuer with trailing-slash normalization, `spec.roles [{name, groups}]`) map IdP groups to the factory's
+  **internal roles**; multiple objects are unioned, declarations with empty or `system:` names/groups are rejected by
+  the CRD (and ignored by the mapper), and the mapping is resolved from the API server per request (uncached) so
+  grants and revocations take effect without a restart. A mapping/list error **fails closed** — the request is refused
+  rather than falling back to the raw groups; an unmapped IdP group (even one named like an internal role) grants
+  nothing. `system:` mapped roles are refused before authorization. **Write access to `RoleMapping` in the manager
+  namespace is effectively an authorization grant** (it decides which IdP groups receive internal roles): treat
+  `rolemappings` write as equivalent to granting those roles, keep it out of untrusted hands, and note the manager's
+  role has read-only access. The mapped roles also apply to `?namespace=` requests: a caller's mapped internal role
+  authorizes a target namespace only where a matching `RoleBinding` exists there.
+- **Every route and stream is scoped by `SubjectAccessReview`** against the target namespace for the principal's user
+  and **internal roles** (sent as the SAR groups), using the shipped `factory-viewer` / `factory-operator` ClusterRoles
+  bound by `RoleBinding`s whose subjects are `Group: <internal role>`. Raw IdP groups are kept only for display and
+  audit (`/api/auth/me`, Rivet's page context). Actors and timestamps are server-attributed (`<issuer>#<subject>` in
+  human-written audit fields; a client-supplied author/actor/role is ignored). Cross-namespace reads/writes and SSE
+  from another namespace are refused.
+- **Shipped roles:** a viewer reads the namespace's factory resources and uses Discussion/Rivet (create/update
+  discussions and explanations); a viewer cannot write work items, decide a gate, claim ownership or confirm a
+  discussion finding (that changes the posted review and needs operator work-items write). An operator adds the human
+  write routes. Actors are attributed from the verified token (never a body field) and machine callers are refused.
+- **Guarded human-written fields and the manager identity:** fail-closed `ValidatingAdmissionPolicy` rules deny a
+  collaborator's direct CREATE or UPDATE that would forge `WorkItem.spec.owner`/`spec.restart`, pre-decide or alter an
+  `Approval`'s decision fields, or pre-answer/alter a `Clarification`; a title-only edit still passes. The only
+  legitimate writer is the manager ServiceAccount rendered by `config/default`
+  (`system:serviceaccount:controlplane-system:controlplane-controller-manager`, which the CEL spells out because
+  kustomize does not rewrite expressions); `system:masters` and `kubeadm:cluster-admins` are the documented break-glass
+  groups so a host-run `make run` with an admin kubeconfig keeps working.
+- **One accountable owner:** `WorkItem.spec.owner` is a typed principal snapshot (manual items default to their
+  authenticated creator; synced/existing items stay unassigned until claimed). Claim/assign/transfer are optimistic-
+  locked, audited in `status.ownerHistory` and never a Kubernetes `ownerReference`; ownership grants neither namespace
+  access nor approver roles. Ownership transfers serialize across processes with a per-item Kubernetes **Lease** and
+  the current owner is re-read uncached at commit.
+- **Gate approvers and guards:** role-based gate approvers are enforced on the direct decide route and on the inline
+  feedback submit path, matching the gate's `approvers[].role` against the caller's **mapped internal roles** (never
+  raw IdP groups, ADR-0223).
+- **Explicit loopback unauthenticated mode:** `--ui-unauthenticated` is accepted only on a loopback bind address; it
+  keeps the single-user console working without identity and **disables collaboration** (no owner assignment).
+  The default install uses it inside the pod's loopback; configure `--oidc-issuer`/`--oidc-client-id` and the console's
+  `OIDC_*` variables for team use. The manager registers no webhook server, so it starts without webhook certificates.
+
+---
+
 ## 5. Accepted risks
 
 Deliberate, documented, and revisitable. Everything here is a **decision**, not an oversight — but note that some of
@@ -543,9 +600,12 @@ then an injected agent can still drive the decide routes from inside the sandbox
 
 **Update (v2, ADR-0135).** The console now has decide routes (`/api/v1/approvals/{name}/decision`,
 `/api/v1/clarifications/{name}/answers`). They exist only on the UI listener — the runtime-facing services listener
-the sandbox reaches has no route to a decision — and write only the human-written spec fields. There is no
-authentication yet: every action is recorded as `console (unauthenticated)` and approver roles are not enforced, so the
-UI listener must stay bound to trusted operators until auth lands. ADR-0140 adds the inline-feedback writes (draft
+the sandbox reaches has no route to a decision — and write only the human-written spec fields. In OIDC mode
+(ADR-0220/ADR-0223) the UI listener verifies the session token, scopes every route by `SubjectAccessReview` and
+enforces gate approver roles on mapped internal roles; the decision is recorded under the signed-in principal. Only
+the explicit loopback unauthenticated mode (`--ui-unauthenticated`, single user, collaboration disabled) still records
+`console (unauthenticated)` and does not enforce approver roles, so that mode must stay bound to loopback/trusted
+operators. ADR-0140 adds the inline-feedback writes (draft
 notes, a batch submit that rejects/restarts through the same adapters) and lets the browser create an ask through the
 same-origin proxy — still UI-listener-only and spec-only.
 

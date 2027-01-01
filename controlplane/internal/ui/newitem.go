@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
+	"github.com/ron96g/beltwise/controlplane/internal/ownership"
 )
 
 // The console's New item write path (ADR-0130 §3): the options a human picks from and the spec-only create. It lives on
@@ -151,6 +154,28 @@ func (h *Handler) createWorkItem(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range body.RepositoryRefs {
 		item.Spec.RepositoryRefs = append(item.Spec.RepositoryRefs, factoryv1.LocalRef{Name: name})
+	}
+	// A human-created item defaults to its authenticated creator as owner (ADR-0220 §2); synced items stay unassigned,
+	// and the loopback unauthenticated mode assigns no owner (collaboration is disabled).
+	if h.collaborationEnabled() {
+		if p := h.principalSnapshot(r); p != nil && auth.IsHuman(*p) {
+			item.Spec.Owner = p
+			// A manual item defaults to its authenticated creator, audited with the creator's identity (ADR-0220 §2).
+			if item.Annotations == nil {
+				item.Annotations = map[string]string{}
+			}
+			if actor, ok := h.actorPrincipal(r); ok {
+				name := actor.AuditName()
+				item.Annotations[ownership.ChangedByAnnotation] = name
+				item.Annotations[ownership.ActionAnnotation] = "assign"
+				audit := []factoryv1.OwnershipChange{{
+					Action: "assign", To: *p, Actor: name, At: metav1.NewTime(time.Now().UTC()),
+				}}
+				if b, err := json.Marshal(audit); err == nil {
+					item.Annotations[ownership.AuditAnnotation] = string(b)
+				}
+			}
+		}
 	}
 	name, err := h.newItemName(r.Context(), ns, body.Title)
 	if err != nil {

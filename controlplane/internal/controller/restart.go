@@ -72,6 +72,11 @@ func (r *WorkItemReconciler) restart(ctx context.Context, item *factoryv1.WorkIt
 	item.Status.LastOutcome = ""
 	item.Status.Message = req.Reason
 	item.Status.StartStep = startStep
+	item.Status.UnitRetry = nil
+	item.Status.UnitRedo = nil
+	clearWaiting(item)
+	// A human restart is an explicit intervention: the recovery budget starts fresh (ADR-0178 §4).
+	resetRecovery(item)
 	return r.updateStatus(ctx, item)
 }
 
@@ -129,27 +134,45 @@ func stagesFrom(compiled *workflow.Compiled, target string) map[string]bool {
 	return nil
 }
 
-// supersede labels the item's runs, artifacts and checks of the affected stages, and its *open* approvals and
-// clarifications there, with the restart id. A decided approval or an answered clarification is a human's record and
-// stays as it is; the fresh round creates new ones under new names, so the old ones can no longer be acted on.
+// childScope is what a restart or retry supersedes: the runs, artifacts and checks matching the predicates, and the
+// open gates (approvals, clarifications) and failed publications of the affected stages (ADR-0178 §2).
+type childScope struct {
+	run    func(*factoryv1.AgentRun) bool
+	check  func(*factoryv1.CheckRun) bool
+	stages map[string]bool
+}
+
+// supersede labels the children of a restart's affected stages, and its open gates, superseded (ADR-0133).
 func (r *WorkItemReconciler) supersede(ctx context.Context, item *factoryv1.WorkItem, scope restartScope, id string) error {
-	affected := scope.affected
+	return r.supersedeWith(ctx, item, id, childScope{
+		run: func(o *factoryv1.AgentRun) bool {
+			return o.Spec.WorkItemRef.Name == item.Name && scope.covers(o.Spec.Stage, o.Spec.Step)
+		},
+		check: func(o *factoryv1.CheckRun) bool {
+			return o.Spec.WorkItemRef.Name == item.Name && scope.affected[o.Labels[factoryv1.CheckRunStageLabel]]
+		},
+		stages: scope.affected,
+	})
+}
+
+// supersedeWith is the one supersede implementation shared by restart and Retry (rule 20): it labels matching live runs,
+// the artifacts they produced, matching checks, the open approvals/clarifications of the affected stages and failed
+// publications with the request id. History is kept; already superseded objects keep their original id.
+func (r *WorkItemReconciler) supersedeWith(ctx context.Context, item *factoryv1.WorkItem, id string, scope childScope) error {
 	ns := client.InNamespace(item.Namespace)
 	var runs factoryv1.AgentRunList
 	if err := r.List(ctx, &runs, ns); err != nil {
 		return err
 	}
+	runNames := map[string]bool{}
 	for i := range runs.Items {
 		o := &runs.Items[i]
-		if o.Spec.WorkItemRef.Name == item.Name && scope.covers(o.Spec.Stage, o.Spec.Step) {
+		if scope.run != nil && scope.run(o) {
+			runNames[o.Name] = true
 			if err := r.markSuperseded(ctx, o, id); err != nil {
 				return err
 			}
 		}
-	}
-	runStep := map[string]string{}
-	for _, run := range runs.Items {
-		runStep[run.Name] = run.Spec.Step
 	}
 	var artifacts factoryv1.ArtifactList
 	if err := r.List(ctx, &artifacts, ns); err != nil {
@@ -157,11 +180,7 @@ func (r *WorkItemReconciler) supersede(ctx context.Context, item *factoryv1.Work
 	}
 	for i := range artifacts.Items {
 		o := &artifacts.Items[i]
-		step := ""
-		if o.Spec.ProducedBy != nil {
-			step = runStep[o.Spec.ProducedBy.Name]
-		}
-		if o.Spec.WorkItemRef.Name == item.Name && scope.covers(o.Spec.Stage, step) {
+		if o.Spec.WorkItemRef.Name == item.Name && o.Spec.ProducedBy != nil && runNames[o.Spec.ProducedBy.Name] {
 			if err := r.markSuperseded(ctx, o, id); err != nil {
 				return err
 			}
@@ -173,7 +192,7 @@ func (r *WorkItemReconciler) supersede(ctx context.Context, item *factoryv1.Work
 	}
 	for i := range checks.Items {
 		o := &checks.Items[i]
-		if o.Spec.WorkItemRef.Name == item.Name && affected[o.Labels[factoryv1.CheckRunStageLabel]] {
+		if scope.check != nil && scope.check(o) {
 			if err := r.markSuperseded(ctx, o, id); err != nil {
 				return err
 			}
@@ -185,7 +204,7 @@ func (r *WorkItemReconciler) supersede(ctx context.Context, item *factoryv1.Work
 	}
 	for i := range approvals.Items {
 		o := &approvals.Items[i]
-		if o.Spec.WorkItemRef.Name == item.Name && affected[o.Spec.Stage] && o.Spec.Decision == "" {
+		if o.Spec.WorkItemRef.Name == item.Name && scope.stages[o.Spec.Stage] && o.Spec.Decision == "" {
 			if err := r.markSuperseded(ctx, o, id); err != nil {
 				return err
 			}
@@ -197,14 +216,14 @@ func (r *WorkItemReconciler) supersede(ctx context.Context, item *factoryv1.Work
 	}
 	for i := range clarifications.Items {
 		o := &clarifications.Items[i]
-		if o.Spec.WorkItemRef.Name == item.Name && affected[o.Spec.Stage] && o.Status.Phase != "Answered" {
+		if o.Spec.WorkItemRef.Name == item.Name && scope.stages[o.Spec.Stage] && o.Status.Phase != "Answered" {
 			if err := r.markSuperseded(ctx, o, id); err != nil {
 				return err
 			}
 		}
 	}
-	// A failed publication is acknowledged by the restart (ADR-0161 §7): it no longer blocks the item, and the fresh
-	// round publishes again under a new key.
+	// A failed publication is acknowledged by the restart/retry (ADR-0161 §7): it no longer blocks the item, and the
+	// fresh round publishes again under a new key.
 	msgs, err := r.ownedPublications(ctx, item)
 	if err != nil {
 		return err

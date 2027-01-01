@@ -19,6 +19,18 @@ rules:
   verbs:
   - get
 - apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - factory.ai-dlc.io
   resources:
   - agentruns
@@ -75,6 +87,7 @@ rules:
   - artifacttypes
   - modelproviders
   - repositories
+  - rolemappings
   - sandboxprofiles
   - skills
   - sources

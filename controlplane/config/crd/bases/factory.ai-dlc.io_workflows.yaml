@@ -567,6 +567,26 @@ spec:
                   type: object
                 minItems: 1
                 type: array
+              recovery:
+                description: |-
+                  Recovery tunes the item recovery bounds (ADR-0178): maxInfraRetries (default 2) and the recovery budget (default
+                  10). Absent, the defaults apply.
+                properties:
+                  budget:
+                    description: Budget bounds the item's automatic retries plus agent
+                      attempts across every stage; default 10.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  maxInfraRetries:
+                    description: MaxInfraRetries bounds how often an infrastructure
+                      stop retries the same attempt; default 2.
+                    format: int32
+                    maximum: 20
+                    minimum: 0
+                    type: integer
+                type: object
               unitExecution:
                 description: |-
                   UnitExecution, when set, makes the named stage implement the plan's Units one at a time, each proven by its

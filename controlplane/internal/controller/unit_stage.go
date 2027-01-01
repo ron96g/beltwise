@@ -96,20 +96,26 @@ func (r *WorkItemReconciler) reconcileUnitStage(ctx context.Context, item *facto
 	}
 	if current == nil {
 		// The first attempt for the next Unit; the run carries the Unit id so the data plane knows what it implements.
-		if err := r.createUnitRun(ctx, item, compiled, stage, next, ready, 1, redo); err != nil {
+		if err := r.createUnitRun(ctx, item, compiled, stage, next, ready, 1, redo, ""); err != nil {
 			return ctrl.Result{}, err
 		}
 		item.Status.Phase = phaseRunning
 		item.Status.Message = fmt.Sprintf("unit %s started", next.ID)
+		setWaiting(item, "unit", stage.Name, next.ID, next.ID)
 		return r.updateStatus(ctx, item)
 	}
 	run := *current
 
 	switch run.Status.Phase {
 	case factoryv1.RunFailed:
-		item.Status.Phase = phaseFailed
-		item.Status.Message = fmt.Sprintf("unit %s: %s", next.ID, runFailureMessage(&run))
-		return r.updateStatus(ctx, item)
+		if runFailureClass(&run) == "" {
+			// A hand-made or pre-C29 failure without a class keeps the legacy failure (ADR-0178 §1: real runs are
+			// classified by the AgentRun controller).
+			item.Status.Phase = phaseFailed
+			item.Status.Message = fmt.Sprintf("unit %s: %s", next.ID, runFailureMessage(&run))
+			return r.updateStatus(ctx, item)
+		}
+		return r.recoverRunFailure(ctx, item, compiled, stage, &run, ready, redo)
 	case factoryv1.RunSucceeded:
 		// An attempt that ended without its unit-result (or another declared output) is incomplete: retried through the
 		// loop or Blocked — the engine never waits for an output that will not come (ADR-0176 §3).
@@ -129,6 +135,7 @@ func (r *WorkItemReconciler) reconcileUnitStage(ctx context.Context, item *facto
 		if created {
 			item.Status.Phase = phaseRunning
 			item.Status.Message = fmt.Sprintf("waiting for unit %s readiness checks", next.ID)
+			setWaiting(item, "check", stage.Name, next.ID, next.ID)
 			return r.updateStatus(ctx, item)
 		}
 		// Recompute now that the checks may have finished; advance when the barrier is met, else stay visibly incomplete.
@@ -151,6 +158,7 @@ func (r *WorkItemReconciler) reconcileUnitStage(ctx context.Context, item *facto
 	default:
 		item.Status.Phase = phaseRunning
 		item.Status.Message = fmt.Sprintf("waiting for unit %s", next.ID)
+		setWaiting(item, "unit", stage.Name, next.ID, next.ID)
 		return r.updateStatus(ctx, item)
 	}
 }
@@ -411,9 +419,12 @@ func latestUnitRun(runs []factoryv1.AgentRun, unit string) *factoryv1.AgentRun {
 			newest = run
 			continue
 		}
-		// Within a round the attempt number orders the runs (ADR-0156); across rounds, the creation time.
+		// Within a round the attempt number orders the runs (ADR-0156), ties (infrastructure retries of the same
+		// attempt) by creation time/name; across rounds, the creation time.
 		if run.Labels[factoryv1.RunRoundLabel] == newest.Labels[factoryv1.RunRoundLabel] {
-			if runAttempt(run) > runAttempt(newest) {
+			if runAttempt(run) > runAttempt(newest) ||
+				(runAttempt(run) == runAttempt(newest) && run.CreationTimestamp.Time.After(newest.CreationTimestamp.Time) ||
+					(runAttempt(run) == runAttempt(newest) && run.CreationTimestamp.Equal(&newest.CreationTimestamp) && run.Name > newest.Name)) {
 				newest = run
 			}
 			continue

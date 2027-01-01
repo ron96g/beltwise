@@ -1,0 +1,217 @@
+# ADR-0220 §1/§2: human collaborator roles grant the authorization capability for the console's write routes, but the
+# UI listener (the manager service account of config/default: controlplane-controller-manager in namespace
+# controlplane-system, namePrefix/namespace applied by kustomize — CEL is not rewritten, so the rendered identity is
+# spelled out) is the only writer of the guarded fields. These fail-closed admission policies deny a direct API write
+# (e.g. kubectl by an operator) that forges an owner/restart, a gate decision or a clarification answer, on CREATE and
+# UPDATE. Break-glass cluster administrators (system:masters, kubeadm:cluster-admins) remain the documented exception.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workitem-guard-update
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["workitems"]
+  variables:
+    - name: privileged
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins')
+    - name: ownerSame
+      expression: >-
+        (!has(oldObject.spec.owner) && !has(object.spec.owner)) ||
+        (has(oldObject.spec.owner) && has(object.spec.owner) &&
+         oldObject.spec.owner.issuer == object.spec.owner.issuer &&
+         oldObject.spec.owner.subject == object.spec.owner.subject &&
+         ((!has(oldObject.spec.owner.email) && !has(object.spec.owner.email)) ||
+          (has(oldObject.spec.owner.email) && has(object.spec.owner.email) && oldObject.spec.owner.email == object.spec.owner.email)) &&
+         ((!has(oldObject.spec.owner.displayName) && !has(object.spec.owner.displayName)) ||
+          (has(oldObject.spec.owner.displayName) && has(object.spec.owner.displayName) && oldObject.spec.owner.displayName == object.spec.owner.displayName)))
+    - name: restartSame
+      expression: >-
+        (!has(oldObject.spec.restart) && !has(object.spec.restart)) ||
+        (has(oldObject.spec.restart) && has(object.spec.restart) &&
+         oldObject.spec.restart.id == object.spec.restart.id &&
+         ((!has(oldObject.spec.restart.stage) && !has(object.spec.restart.stage)) ||
+          (has(oldObject.spec.restart.stage) && has(object.spec.restart.stage) && oldObject.spec.restart.stage == object.spec.restart.stage)) &&
+         ((!has(oldObject.spec.restart.step) && !has(object.spec.restart.step)) ||
+          (has(oldObject.spec.restart.step) && has(object.spec.restart.step) && oldObject.spec.restart.step == object.spec.restart.step)) &&
+         ((!has(oldObject.spec.restart.reason) && !has(object.spec.restart.reason)) ||
+          (has(oldObject.spec.restart.reason) && has(object.spec.restart.reason) && oldObject.spec.restart.reason == object.spec.restart.reason)))
+  validations:
+    - expression: "variables.privileged || (variables.ownerSame && variables.restartSame)"
+      message: "WorkItem.spec.owner and spec.restart are written only by the console's UI listener (the manager service account), never directly by a collaborator."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workitem-guard-update
+spec:
+  policyName: workitem-guard-update
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workitem-guard-create
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE"]
+        resources: ["workitems"]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins') ||
+        (!has(object.spec.owner) && !has(object.spec.restart))
+      message: "A WorkItem created directly (outside the console's UI listener) must not pre-set spec.owner or spec.restart."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workitem-guard-create
+spec:
+  policyName: workitem-guard-create
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: approval-guard-update
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["approvals"]
+  variables:
+    - name: privileged
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins')
+    - name: decisionSame
+      expression: >-
+        ((!has(oldObject.spec.decision) && !has(object.spec.decision)) ||
+         (has(oldObject.spec.decision) && has(object.spec.decision) && oldObject.spec.decision == object.spec.decision)) &&
+        ((!has(oldObject.spec.decidedBy) && !has(object.spec.decidedBy)) ||
+         (has(oldObject.spec.decidedBy) && has(object.spec.decidedBy) && oldObject.spec.decidedBy == object.spec.decidedBy)) &&
+        ((!has(oldObject.spec.comment) && !has(object.spec.comment)) ||
+         (has(oldObject.spec.comment) && has(object.spec.comment) && oldObject.spec.comment == object.spec.comment)) &&
+        ((!has(oldObject.spec.checkedCriteria) && !has(object.spec.checkedCriteria)) ||
+         (has(oldObject.spec.checkedCriteria) && has(object.spec.checkedCriteria) && oldObject.spec.checkedCriteria == object.spec.checkedCriteria))
+  validations:
+    - expression: "variables.privileged || variables.decisionSame"
+      message: "Approval.spec.decision/decidedBy/comment/checkedCriteria are written only through the console or approval policy (the manager service account), never directly by a collaborator."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: approval-guard-update
+spec:
+  policyName: approval-guard-update
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: approval-guard-create
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE"]
+        resources: ["approvals"]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins') ||
+        ((!has(object.spec.decision) || object.spec.decision == '') &&
+         (!has(object.spec.decidedBy) || object.spec.decidedBy == '') &&
+         (!has(object.spec.comment) || object.spec.comment == '') &&
+         (!has(object.spec.checkedCriteria) || size(object.spec.checkedCriteria) == 0))
+      message: "An Approval created directly (outside the console/controller) must not be pre-decided."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: approval-guard-create
+spec:
+  policyName: approval-guard-create
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clarification-guard-update
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["UPDATE"]
+        resources: ["clarifications"]
+  variables:
+    - name: privileged
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins')
+    - name: answersSame
+      expression: >-
+        ((!has(oldObject.spec.answers) && !has(object.spec.answers)) ||
+         (has(oldObject.spec.answers) && has(object.spec.answers) && oldObject.spec.answers == object.spec.answers)) &&
+        ((!has(oldObject.spec.answeredBy) && !has(object.spec.answeredBy)) ||
+         (has(oldObject.spec.answeredBy) && has(object.spec.answeredBy) && oldObject.spec.answeredBy == object.spec.answeredBy)) &&
+        ((!has(oldObject.spec.decisionAnswers) && !has(object.spec.decisionAnswers)) ||
+         (has(oldObject.spec.decisionAnswers) && has(object.spec.decisionAnswers) && oldObject.spec.decisionAnswers == object.spec.decisionAnswers))
+  validations:
+    - expression: "variables.privileged || variables.answersSame"
+      message: "Clarification.spec.answers/answeredBy/decisionAnswers are written only through the console (the manager service account), never directly by a collaborator."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clarification-guard-update
+spec:
+  policyName: clarification-guard-update
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clarification-guard-create
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["factory.ai-dlc.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE"]
+        resources: ["clarifications"]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:controlplane-system:controlplane-controller-manager' ||
+        request.userInfo.groups.exists(g, g == 'system:masters' || g == 'kubeadm:cluster-admins') ||
+        ((!has(object.spec.answers) || size(object.spec.answers) == 0) &&
+         (!has(object.spec.answeredBy) || object.spec.answeredBy == '') &&
+         (!has(object.spec.decisionAnswers) || size(object.spec.decisionAnswers) == 0))
+      message: "A Clarification created directly (outside the console/controller) must not be pre-answered."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clarification-guard-create
+spec:
+  policyName: clarification-guard-create
+  validationActions: [Deny]

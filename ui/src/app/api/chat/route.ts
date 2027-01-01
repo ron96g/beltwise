@@ -13,7 +13,8 @@ import { HTTPExplainer } from "../../../lib/explain/explainer";
 import type { Explainer } from "../../../lib/explain/port";
 import { createChatSession, uiApiBase } from "../../../lib/chat-session";
 import { buildChatModel, chatModelConfig } from "../../../lib/model";
-import { contextNote, sanitizePageContext, type PageContext } from "../../../lib/rivet/context";
+import { contextNote, sanitizePageContext, withPageViewer, type PageContext } from "../../../lib/rivet/context";
+import { currentSession, mappedPrincipal } from "../../../lib/server/auth";
 import { readTools, runReadTool } from "../../../lib/rivet/read-tools";
 import { anchorNotes, type ProposedNote } from "../../../lib/rivet/feedback";
 import type { ItemDetail } from "../../../lib/api";
@@ -59,7 +60,15 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  const ctx = sanitizePageContext(body.pageContext);
+  // The signed-in identity comes from the server-side session, never from the client page context (ADR-0222); the
+  // control plane supplies the mapped internal roles (ADR-0223) — raw IdP groups are shown for display only.
+  const consoleSession = await currentSession();
+  const sessionPrincipal = consoleSession?.principal;
+  const mapped = consoleSession ? await mappedPrincipal(consoleSession.idToken) : undefined;
+  const viewer = sessionPrincipal
+    ? { ...sessionPrincipal, groups: mapped?.groups ?? sessionPrincipal.groups, roles: mapped?.roles ?? [] }
+    : undefined;
+  const ctx = withPageViewer(sanitizePageContext(body.pageContext), viewer);
 
   // The client sends a stable per-session name, so the control plane reuses one scoped token across turns (rule 14).
   const chatName = req.headers.get("x-chat-session")?.slice(0, 64) ?? "";
@@ -126,7 +135,14 @@ export function clientTools(tools: ChatRequestBody["tools"]): ToolSet {
  */
 export function chatTools(ctx: PageContext = {}, explainer: Explainer = new HTTPExplainer()): ToolSet {
   const get = async (path: string) => {
-    const res = await fetch(`${uiApiBase()}${path}`, { cache: "no-store" });
+    let headers: Record<string, string> = {};
+    try {
+      const { serverAuthHeaders } = await import("../../../lib/server/auth");
+      headers = await serverAuthHeaders();
+    } catch {
+      // outside a request (unit tests): no session
+    }
+    const res = await fetch(`${uiApiBase()}${path}`, { cache: "no-store", headers });
     if (!res.ok) throw new Error(`GET ${path} -> ${res.status}: ${(await res.text()).trim().slice(0, 200)}`);
     return res.json();
   };
@@ -178,7 +194,7 @@ export function chatTools(ctx: PageContext = {}, explainer: Explainer = new HTTP
       },
     }),
     get_page_context: tool({
-      description: "Where the person is: the route, the active work item, the selected phase/stage/run and any selected text.",
+      description: "Where the person is: the route, the active work item, the selected phase/stage/run, any selected text and the signed-in user (server-derived; absent in loopback mode).",
       inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
       execute: async () => ctx,
     }),

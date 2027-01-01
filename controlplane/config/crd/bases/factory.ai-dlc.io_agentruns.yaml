@@ -378,6 +378,17 @@ spec:
                 description: exportRef is the ingested candidate commit, when the
                   run produced one.
                 type: string
+              failureClass:
+                description: |-
+                  FailureClass classifies a stop that did not deliver the result the stage needs (ADR-0178): infrastructure (the
+                  sandbox, backend or workspace failed), agent (the agent did not deliver: step budget, no finish, a declared
+                  output missing or rejected) or human (blocked, waiting on a person). Empty while the run is healthy.
+                enum:
+                - infrastructure
+                - agent
+                - work
+                - human
+                type: string
               feedback:
                 description: |-
                   feedback names the submitted Feedback notes delivered to this run (ADR-0140 §3). A note listed by a succeeded,

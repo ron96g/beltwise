@@ -70,7 +70,17 @@ type Compiled struct {
 	UnitManifest string
 	// UnitResult is the ArtifactType name of a Unit attempt's result (default "unit-result").
 	UnitResult string
+	// MaxInfraRetries bounds how often an infrastructure stop retries the same attempt (ADR-0178; default 2).
+	MaxInfraRetries int
+	// RecoveryBudget bounds the item's automatic retries plus agent attempts (ADR-0178; default 10).
+	RecoveryBudget int
 }
+
+// Recovery defaults (ADR-0178).
+const (
+	DefaultMaxInfraRetries = 2
+	DefaultRecoveryBudget  = 10
+)
 
 // Compile flattens a workflow's phases into stages and rejects malformed definitions, resolving each gate's type and
 // each publish effect's type through the built-in registries (rule 4).
@@ -94,7 +104,21 @@ func CompileWith(w *factoryv1.Workflow, gates *gate.Registry, publishes *publish
 	if publishes == nil {
 		publishes = publish.Default()
 	}
-	c := &Compiled{index: map[string]int{}}
+	c := &Compiled{index: map[string]int{}, MaxInfraRetries: DefaultMaxInfraRetries, RecoveryBudget: DefaultRecoveryBudget}
+	if rec := w.Spec.Recovery; rec != nil {
+		if rec.MaxInfraRetries != nil {
+			if *rec.MaxInfraRetries < 0 || *rec.MaxInfraRetries > 20 {
+				return nil, fmt.Errorf("workflow %q: recovery.maxInfraRetries %d is out of range (0..20)", w.Name, *rec.MaxInfraRetries)
+			}
+			c.MaxInfraRetries = int(*rec.MaxInfraRetries)
+		}
+		if rec.Budget != nil {
+			if *rec.Budget < 1 || *rec.Budget > 100 {
+				return nil, fmt.Errorf("workflow %q: recovery.budget %d is out of range (1..100)", w.Name, *rec.Budget)
+			}
+			c.RecoveryBudget = int(*rec.Budget)
+		}
+	}
 	for _, phase := range w.Spec.Phases {
 		for _, stage := range phase.Stages {
 			if stage.Name == "" {

@@ -44,6 +44,7 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/loop"
 	"github.com/ron96g/beltwise/controlplane/internal/modelselect"
 	"github.com/ron96g/beltwise/controlplane/internal/outbox"
+	"github.com/ron96g/beltwise/controlplane/internal/ownership"
 	"github.com/ron96g/beltwise/controlplane/internal/publish"
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
 	"github.com/ron96g/beltwise/controlplane/internal/source"
@@ -77,6 +78,9 @@ type WorkItemReconciler struct {
 	// CheckLogs reads a check's full live log for the check-failures feedback (ADR-0156); optional (the evidence is
 	// used otherwise).
 	CheckLogs transcript.Reader
+	// APIReader is the uncached reader used to confirm a suspected missing child before a stall is acted on
+	// (ADR-0178 §3): an informer lag must never turn a live child into a stall. Optional; nil falls back to Client.
+	APIReader client.Reader
 	// Watchers resolves a `watch` gate's watcher by gate type (ADR-0161); nil means no watch gate can be passed.
 	Watchers *watch.Registry
 	// WatchInterval is how often a waiting watch gate re-observes; zero means two minutes.
@@ -124,9 +128,19 @@ func (r *WorkItemReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err := r.supersedeUnitReviews(ctx, &item); err != nil {
 		return ctrl.Result{}, err
 	}
+	// The audited ownership history is derived from spec.owner by the controller (ADR-0220 §2).
+	if recorded, err := r.syncOwnerHistory(ctx, &item); err != nil {
+		return ctrl.Result{}, err
+	} else if recorded {
+		return ctrl.Result{Requeue: true}, nil
+	}
 	// A restart is handled before the terminal check, so it revives a Failed (or Done/Closed) item (ADR-0133).
 	if restartPending(&item) {
 		return r.restart(ctx, &item)
+	}
+	// A human's Retry of one Unit or one failed step (ADR-0178 §2) is handled once per id, like restart.
+	if retryPending(&item) {
+		return r.handleRetry(ctx, &item)
 	}
 	// A failed publication blocks the item — even a finished one — until a human restarts it (ADR-0161 §7).
 	if failed, err := r.failedPublication(ctx, &item); err != nil || failed != nil {
@@ -174,6 +188,12 @@ func (r *WorkItemReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, err
 	} else if skip {
 		return r.skipStage(ctx, &item, stage)
+	}
+
+	// Never stall (ADR-0178 §3): an item that is visibly waiting on nothing pending is classified and acted on before
+	// the stage handler waits again.
+	if res, handled, err := r.checkStall(ctx, &item, compiled, stage); err != nil || handled {
+		return res, err
 	}
 
 	// The Unit-implementing stage implements the plan's Units one at a time (ADR-0114 §2).
@@ -333,13 +353,20 @@ func (r *WorkItemReconciler) reviewApproved(ctx context.Context, item *factoryv1
 	if err := r.List(ctx, &approvals, client.InNamespace(item.Namespace)); err != nil {
 		return false, err
 	}
+	// Only the newest live approval of the stage counts (its stage-visit round): an earlier round's approval is a
+	// human record kept as history, never authority for a fresh visit (ADR-0178 §2).
+	var newest *factoryv1.Approval
 	for i := range approvals.Items {
-		a := approvals.Items[i]
-		if a.Spec.WorkItemRef.Name == item.Name && a.Spec.Stage == stage && a.Spec.Decision == "approve" && !factoryv1.IsSuperseded(a.Labels) {
-			return true, nil
+		a := &approvals.Items[i]
+		if a.Spec.WorkItemRef.Name != item.Name || a.Spec.Stage != stage || factoryv1.IsSuperseded(a.Labels) {
+			continue
+		}
+		if newest == nil || nameRound(a.Name) > nameRound(newest.Name) ||
+			(nameRound(a.Name) == nameRound(newest.Name) && a.Name > newest.Name) {
+			newest = a
 		}
 	}
-	return false, nil
+	return newest != nil && newest.Spec.Decision == "approve", nil
 }
 
 // externalID is the item's id in its source (e.g. its issue or change request number), or its name for a hand-made item.
@@ -468,11 +495,13 @@ func (r *WorkItemReconciler) publishRegistry() *publish.Registry {
 }
 
 func (r *WorkItemReconciler) reconcileAgentStage(ctx context.Context, item *factoryv1.WorkItem, compiled *workflow.Compiled, stage workflow.Stage, ready []factoryv1.Workspace) (ctrl.Result, error) {
-	name := childName(item, stage.Name)
-	var run factoryv1.AgentRun
-	err := r.Get(ctx, types.NamespacedName{Namespace: item.Namespace, Name: name}, &run)
-	if apierrors.IsNotFound(err) {
-		run = factoryv1.AgentRun{
+	run, err := r.currentRunFor(ctx, item, stage.Name, stage.Name, "")
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if run == nil {
+		name := attemptBaseNameFor(item, stage, stage.Name, stage.Name, "", strconv.Itoa(int(item.Status.Round)))
+		run = &factoryv1.AgentRun{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: item.Namespace, Labels: runLabels(item), OwnerReferences: []metav1.OwnerReference{ownerRef(item)}},
 			Spec: factoryv1.AgentRunSpec{
 				WorkItemRef: factoryv1.LocalRef{Name: item.Name, Namespace: item.Namespace},
@@ -487,24 +516,35 @@ func (r *WorkItemReconciler) reconcileAgentStage(ctx context.Context, item *fact
 				TTLSeconds: 900,
 			},
 		}
-		if err := r.Create(ctx, &run); err != nil && !apierrors.IsAlreadyExists(err) {
+		if err := r.Create(ctx, run); err != nil && !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, err
 		}
 		item.Status.Phase = phaseRunning
 		item.Status.Message = "agent run started"
+		setWaiting(item, "agent", stage.Name, stage.Name, "")
 		return r.updateStatus(ctx, item)
 	}
-	if err != nil {
-		return ctrl.Result{}, err
+	if run.Status.Phase == factoryv1.RunFailed {
+		if class := runFailureClass(run); class != "" {
+			return r.recoverRunFailure(ctx, item, compiled, stage, run, ready, unitRedo{})
+		}
 	}
-
-	action, outcome, questions := applyRunResult(item, &run)
+	// A succeeded run without its declared output is an incomplete attempt: classified agent and retried (or blocked
+	// when the attempts are used up), never advanced as a success over the missing output (ADR-0176 §3, ADR-0178 §1).
+	if run.Status.Phase == factoryv1.RunSucceeded && incompleteRun(run) && run.Spec.FanOut == nil {
+		if item.Status.Phase == phaseBlocked {
+			return ctrl.Result{}, nil
+		}
+		return r.recoverRunFailure(ctx, item, compiled, stage, run, ready, unitRedo{})
+	}
+	action, outcome, questions := applyRunResult(item, run)
 	switch action {
 	case runFailed:
 		return r.updateStatus(ctx, item)
 	case runWait:
 		item.Status.Phase = phaseRunning
 		item.Status.Message = "waiting for the agent run"
+		setWaiting(item, "agent", stage.Name, stage.Name, "")
 		return r.updateStatus(ctx, item)
 	}
 	if len(questions) > 0 {
@@ -541,39 +581,50 @@ func (r *WorkItemReconciler) reconcileStepStage(ctx context.Context, item *facto
 			if err != nil {
 				return ctrl.Result{}, err
 			}
-			if prior != nil && prior.Status.Phase == factoryv1.RunSucceeded {
+			if prior != nil && prior.Status.Phase == factoryv1.RunSucceeded && !incompleteRun(prior) {
 				if prior.Status.Result != nil {
 					lastOutcome = prior.Status.Result.Outcome
 				}
 				continue
 			}
 		}
-		name := stepRunName(item, stage.Name, step.Name)
-		var run factoryv1.AgentRun
-		err := r.Get(ctx, types.NamespacedName{Namespace: item.Namespace, Name: name}, &run)
-		if apierrors.IsNotFound(err) {
-			run = newStepRun(item, stage, step, ready)
-			if run.Spec.ModelSelection, err = r.modelSelection(ctx, item, step, 0, "", nil); err != nil {
+		run, err := r.currentRunFor(ctx, item, stage.Name, step.Name, "")
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if run == nil {
+			newRun := newStepRun(item, stage, step, ready)
+			newRun.Name = attemptBaseNameFor(item, stage, stage.Name, step.Name, "", strconv.Itoa(int(item.Status.Round)))
+			if newRun.Spec.ModelSelection, err = r.modelSelection(ctx, item, step, 0, "", nil); err != nil {
 				return ctrl.Result{}, err
 			}
-			if err := r.Create(ctx, &run); err != nil && !apierrors.IsAlreadyExists(err) {
+			if err := r.Create(ctx, &newRun); err != nil && !apierrors.IsAlreadyExists(err) {
 				return ctrl.Result{}, err
 			}
 			item.Status.Phase = phaseRunning
 			item.Status.Message = fmt.Sprintf("step %s started", step.Name)
+			setWaiting(item, "step", stage.Name, step.Name, "")
 			return r.updateStatus(ctx, item)
 		}
-		if err != nil {
-			return ctrl.Result{}, err
+		if run.Status.Phase == factoryv1.RunFailed {
+			if class := runFailureClass(run); class != "" {
+				return r.recoverRunFailure(ctx, item, compiled, stage, run, ready, unitRedo{})
+			}
 		}
-
-		action, outcome, questions := applyRunResult(item, &run)
+		if run.Status.Phase == factoryv1.RunSucceeded && incompleteRun(run) && run.Spec.FanOut == nil {
+			if item.Status.Phase == phaseBlocked {
+				return ctrl.Result{}, nil
+			}
+			return r.recoverRunFailure(ctx, item, compiled, stage, run, ready, unitRedo{})
+		}
+		action, outcome, questions := applyRunResult(item, run)
 		switch action {
 		case runFailed:
 			return r.updateStatus(ctx, item)
 		case runWait:
 			item.Status.Phase = phaseRunning
 			item.Status.Message = fmt.Sprintf("waiting for step %s", step.Name)
+			setWaiting(item, "step", stage.Name, step.Name, "")
 			return r.updateStatus(ctx, item)
 		}
 		// A step that declares outcomes must report one of them: a reported outcome outside the list is a clear error,
@@ -590,6 +641,7 @@ func (r *WorkItemReconciler) reconcileStepStage(ctx context.Context, item *facto
 			if blocked {
 				item.Status.Phase = phaseBlocked
 				item.Status.Message = "waiting for answers"
+				setWaiting(item, "clarification", stage.Name, step.Name, "")
 				return r.updateStatus(ctx, item)
 			}
 		}
@@ -750,6 +802,7 @@ func (r *WorkItemReconciler) reconcileApproval(ctx context.Context, item *factor
 		}
 		item.Status.Phase = phaseAwaitingApproval
 		item.Status.Message = "waiting for a human decision"
+		setWaiting(item, "approval", stage.Name, "", "")
 		return r.updateStatus(ctx, item)
 	}
 	if err != nil {
@@ -777,6 +830,7 @@ func (r *WorkItemReconciler) reconcileApproval(ctx context.Context, item *factor
 	default:
 		item.Status.Phase = phaseAwaitingApproval
 		item.Status.Message = "waiting for a human decision"
+		setWaiting(item, "approval", stage.Name, "", "")
 		return r.updateStatus(ctx, item)
 	}
 }
@@ -794,6 +848,7 @@ func (r *WorkItemReconciler) reconcileClarification(ctx context.Context, item *f
 	}
 	item.Status.Phase = phaseBlocked
 	item.Status.Message = "waiting for answers"
+	setWaiting(item, "clarification", stage.Name, "", "")
 	return r.updateStatus(ctx, item)
 }
 
@@ -904,6 +959,7 @@ func (r *WorkItemReconciler) reconcileCheckStage(ctx context.Context, item *fact
 		}
 		item.Status.Phase = phaseRunning
 		item.Status.Message = "waiting for the check"
+		setWaiting(item, "check", stage.Name, "", "")
 		return r.updateStatus(ctx, item)
 	}
 	if err != nil {
@@ -918,6 +974,7 @@ func (r *WorkItemReconciler) reconcileCheckStage(ctx context.Context, item *fact
 	default:
 		item.Status.Phase = phaseRunning
 		item.Status.Message = "waiting for the check"
+		setWaiting(item, "check", stage.Name, "", "")
 		return r.updateStatus(ctx, item)
 	}
 }
@@ -1021,22 +1078,21 @@ func (r *WorkItemReconciler) loopAttempts(ctx context.Context, item *factoryv1.W
 		return 0, err
 	}
 	round := strconv.Itoa(int(item.Status.Round))
-	n := 0
-	for _, run := range runs.Items {
+	attempts := map[int]bool{}
+	for i := range runs.Items {
+		run := &runs.Items[i]
 		if run.Spec.WorkItemRef.Name == item.Name && run.Spec.Stage == stage && run.Spec.Unit == unit &&
 			!factoryv1.IsSuperseded(run.Labels) && run.Labels[factoryv1.RunRoundLabel] == round {
-			n++
+			attempts[runAttempt(run)] = true
 		}
 	}
-	return max(n-1, 0), nil
+	return max(len(attempts)-1, 0), nil
 }
 
 // blockExhausted blocks the item when a loop has no attempts left: a human decides (Restart or Feedback resume it).
 func (r *WorkItemReconciler) blockExhausted(ctx context.Context, item *factoryv1.WorkItem, block string, lp *factoryv1.StageLoopSpec, last string) (ctrl.Result, error) {
-	item.Status.Phase = phaseBlocked
-	item.Status.Message = fmt.Sprintf("%s: the loop on %s used all %d attempt(s); last: %s — restart or give feedback to continue",
-		block, loop.Describe(lp), lp.MaxAttempts, last)
-	return r.updateStatus(ctx, item)
+	reason := fmt.Sprintf("%s: the loop on %s used all %d attempt(s); last: %s", block, loop.Describe(lp), lp.MaxAttempts, last)
+	return r.blockHuman(ctx, item, reason, "restart or give feedback to continue")
 }
 
 // stageVisits counts how many times the item has entered a stage, derived from the item's runs (rule 6). Every run the
@@ -1103,13 +1159,98 @@ func (r *WorkItemReconciler) enterStage(ctx context.Context, item *factoryv1.Wor
 	item.Status.LastOutcome = lastOutcome
 	item.Status.Message = ""
 	item.Status.StartStep = ""
+	item.Status.UnitRetry = nil
+	item.Status.UnitRedo = nil
+	clearWaiting(item)
+	if item.Status.Recovery != nil {
+		item.Status.Recovery.Stall = nil
+	}
 	return r.updateStatus(ctx, item)
 }
 
 func (r *WorkItemReconciler) fail(ctx context.Context, item *factoryv1.WorkItem, err error) (ctrl.Result, error) {
 	item.Status.Phase = phaseFailed
 	item.Status.Message = err.Error()
+	clearWaiting(item)
 	return r.updateStatus(ctx, item)
+}
+
+// syncOwnerHistory appends an audited ownership change to status when spec.owner differs from the recorded history
+// (ADR-0220 §2). The actor and action come from the annotations the ownership command wrote; the controller never
+// guesses an owner itself.
+func (r *WorkItemReconciler) syncOwnerHistory(ctx context.Context, item *factoryv1.WorkItem) (bool, error) {
+	// Pending audit entries written by the ownership command are the authoritative sequence of changes.
+	if raw := item.Annotations[ownership.AuditAnnotation]; raw != "" {
+		var pending []factoryv1.OwnershipChange
+		if err := json.Unmarshal([]byte(raw), &pending); err != nil {
+			logf.FromContext(ctx).Error(err, "Ignoring a malformed ownership audit annotation", "workitem", item.Name)
+		}
+		changed := false
+		for _, p := range pending {
+			if ownerChangeRecorded(item.Status.OwnerHistory, p) {
+				continue
+			}
+			item.Status.OwnerHistory = append(item.Status.OwnerHistory, p)
+			changed = true
+		}
+		if changed {
+			item.Status.ObservedGeneration = item.Generation
+			if err := r.Status().Update(ctx, item); err != nil {
+				return false, err
+			}
+		}
+		base := item.DeepCopy()
+		delete(item.Annotations, ownership.AuditAnnotation)
+		if err := r.Patch(ctx, item, client.MergeFrom(base)); err != nil {
+			return false, err
+		}
+		if changed {
+			return true, nil
+		}
+	}
+	var last *factoryv1.PrincipalSnapshot
+	if n := len(item.Status.OwnerHistory); n > 0 {
+		prev := item.Status.OwnerHistory[n-1].To
+		last = &prev
+	}
+	same := func(a, b *factoryv1.PrincipalSnapshot) bool {
+		if a == nil || b == nil {
+			return a == nil && b == nil
+		}
+		return a.Issuer == b.Issuer && a.Subject == b.Subject && a.Email == b.Email && a.DisplayName == b.DisplayName
+	}
+	if same(last, item.Spec.Owner) {
+		return false, nil
+	}
+	if item.Spec.Owner == nil {
+		// An owner is never silently removed; ignore a manual clear (history is preserved).
+		return false, nil
+	}
+	action := item.Annotations[ownership.ActionAnnotation]
+	if action == "" {
+		action = "assign"
+	}
+	actor := item.Annotations[ownership.ChangedByAnnotation]
+	if actor == "" {
+		actor = "unknown (unattributed)"
+	}
+	item.Status.OwnerHistory = append(item.Status.OwnerHistory, factoryv1.OwnershipChange{
+		Action: action, From: last, To: *item.Spec.Owner, Actor: actor, At: metav1.Now(),
+	})
+	if err := r.Status().Update(ctx, item); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ownerChangeRecorded reports whether an audited change is already in the history (dedupe for a retried clear).
+func ownerChangeRecorded(history []factoryv1.OwnershipChange, c factoryv1.OwnershipChange) bool {
+	for _, h := range history {
+		if h.Action == c.Action && h.Actor == c.Actor && h.To.Issuer == c.To.Issuer && h.To.Subject == c.To.Subject && h.At.Equal(&c.At) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *WorkItemReconciler) updateStatus(ctx context.Context, item *factoryv1.WorkItem) (ctrl.Result, error) {

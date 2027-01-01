@@ -262,9 +262,12 @@ type RunResult struct {
 	FailureClass string
 }
 
-// FailureInfrastructure classifies a run that failed because its sandbox did (a runner pod gone or ended without a
-// result), not because of the agent's work (ADR-0178).
+// FailureInfrastructure classifies a run that failed because its sandbox, backend or provider did (a runner pod gone or
+// ended without a result, a local runner interrupted, a provider 5xx), not because of the agent's work (ADR-0178).
 const FailureInfrastructure = "infrastructure"
+
+// FailureAgent classifies a failed run the agent caused (ADR-0178): step budget, no finish, a rejected output.
+const FailureAgent = "agent"
 
 // Event is an untrusted, runtime-reported transcript event.
 type Event struct {

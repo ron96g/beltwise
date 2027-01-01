@@ -117,3 +117,56 @@ test("AC-M16-6: the sandbox entrypoint runs the real OpenCode host end to end", 
     control.kill();
   }
 });
+
+/** Runs the real runner.ts entrypoint against a session directory with the given env overrides. */
+function runEntrypointSession(session: string, env: Record<string, string> = {}): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [RUNNER], {
+      env: {
+        ...process.env,
+        FACTORY_SESSION: session,
+        FACTORY_TOKEN: "run-token",
+        FACTORY_MODEL: "tier:planning",
+        FACTORY_TASK: "the task",
+        FACTORY_MAX_STEPS: "5",
+        FACTORY_NAMESPACE: "default",
+        FACTORY_RUN: "run-1",
+        ...env,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on("close", (code) => resolve({ code, stderr }));
+  });
+}
+
+function failureClassOf(session: string): string | undefined {
+  const result = JSON.parse(readFileSync(join(session, "result.json"), "utf8")) as { status?: string; failureClass?: string };
+  assert.equal(result.status, "failed");
+  return result.failureClass;
+}
+
+test("AC-C29-14: the runner entrypoint classifies every crash exit as infrastructure", async () => {
+  // Exit 1: no agent was delivered.
+  const noAgent = mkdtempSync(join(tmpdir(), "factory-runner-noagent-"));
+  const r1 = await runEntrypointSession(noAgent);
+  assert.equal(r1.code, 1, r1.stderr);
+  assert.equal(failureClassOf(noAgent), "infrastructure");
+
+  // Exit 2: runner.run throws (materialize cannot create its config directory).
+  const runThrow = mkdtempSync(join(tmpdir(), "factory-runner-throw-"));
+  writeFileSync(join(runThrow, "agent.json"), JSON.stringify({ id: "planner", system: "AGENT", mode: "primary", steps: 5, tools: [] }), "utf8");
+  writeFileSync(join(runThrow, ".opencode"), "not a directory", "utf8");
+  const r2 = await runEntrypointSession(runThrow);
+  assert.equal(r2.code, 1, r2.stderr);
+  assert.equal(failureClassOf(runThrow), "infrastructure");
+
+  // Exit 3: main() throws before runner.run (installFactoryExcludes cannot create .git/info).
+  const mainThrow = mkdtempSync(join(tmpdir(), "factory-runner-main-"));
+  writeFileSync(join(mainThrow, "agent.json"), JSON.stringify({ id: "planner", system: "AGENT", mode: "primary", steps: 5, tools: [] }), "utf8");
+  writeFileSync(join(mainThrow, ".git"), "not a directory", "utf8");
+  const r3 = await runEntrypointSession(mainThrow);
+  assert.equal(r3.code, 1, r3.stderr);
+  assert.equal(failureClassOf(mainThrow), "infrastructure");
+});

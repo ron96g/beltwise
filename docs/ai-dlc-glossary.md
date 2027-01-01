@@ -98,10 +98,11 @@ Part A covers the AI-DLC method itself. Part B covers the terms *this factory* a
 | **User** | A person authenticated through the OIDC IdP. Has role tags and squad memberships (ADR-0009, M7). |
 | **Role** | A configurable tag (e.g. `ProductOwner`, `Engineer`) that grants permissions and matches `gate.approvers[].role`. |
 | **Squad** | A team. Users belong to one or more squads, and work items are visible and editable only within them. |
-| **Principal** | The authenticated caller (user + roles + squads) that is passed to every API entry point. |
-| **WorkItem owner** (proposed ADR-0056) | The single accountable human who accepts or rejects peer feedback. Ownership grants neither namespace access nor gate-approver roles. |
-| **Feedback thread** (proposed `FeedbackThread`, ADR-0056) | Revision-bound human discussion on an item, plan or design, with append-only replies and owner decisions. Separate from agent Conversations. |
-| **Accepted peer input** (proposed ADR-0056) | Exact owner-approved instructions queued for a safe plan/design revision and pinned in the relevant AgentRun. Acceptance is not gate approval or proof of implementation. |
+| **Principal** | The authenticated caller built from OIDC claims (`subject`, `email`, raw IdP `groups`) plus the mapped internal `roles` that every API entry point binds to (ADR-0197 §4, ADR-0220, ADR-0223). Raw `groups` are display/audit only; `roles` carry all authority. |
+| **Internal role** (ADR-0223) | A role from the factory's one role vocabulary: the Kubernetes `Group:` string a `SubjectAccessReview` checks (bound by a `RoleBinding` to the shipped ClusterRoles) and the value a workflow gate's `approvers[].role` matches. Mapped from IdP groups; never the raw IdP group name. |
+| **RoleMapping** (ADR-0223) | A namespaced definition CRD (`factory.ai-dlc.io/v1alpha1`, plural `rolemappings`) mapping an OIDC `issuer`'s IdP group names to internal roles (`roles: [{name, groups}]`). Multiple objects in a namespace are unioned; only issuer-matched entries apply; `system:` declarations are rejected; resolved from the API server, fail closed, no controller/status. |
+| **WorkItem owner** (M45, ADR-0220) | The single accountable human recorded as `spec.owner` (typed principal snapshot) who claims/transfers and is accountable for the item. Ownership grants neither namespace access nor gate-approver roles. |
+| **Collaborator** (M45, ADR-0220, amended by ADR-0221) | Any authenticated user with access to the item's namespace (via RBAC): may read phases, artifacts, evidence, runs and transcripts, and use Discussion/Rivet as themselves; a collaborator with a gate's approver role may decide it. There is no per-item collaborator list and no human-to-human thread kind. |
 | **AgentRun** | One execution of an agent for a step (Job pattern). It has a transcript and provenance. |
 | **Transcript** | The append-only, ordered log of everything in an AgentRun or Conversation: prompts, responses, tool calls, delegations. |
 | **Provenance** | What a run used (model, definition versions, inputs, answers). It makes runs explainable and re-runnable. |
@@ -478,8 +479,14 @@ flowchart LR
 - **Loop signal**: what fires a stage's loop — a step `outcome` or `check: failed` (a registry; more are seams).
 - **Attempt**: one try of a loop's block (a stage visit or a Unit run `-a<n>`); one counter, reset by a restart.
 - **check-failures**: the artifact the control plane records from a failed readiness check (extracted failures + log tail) for the re-attempt.
-- **Failure class**: `check` (the agent can fix it) or `infrastructure` (the check never ran properly — blocks without an attempt).
-- **Blocked** (item phase): waiting for a human — open questions, or a loop that used all its attempts.
+- **Failure class**: on a `CheckRun`, `check` (the agent can fix it) or `infrastructure` (the check never ran properly — blocks without an attempt); on an `AgentRun`, `infrastructure` (the sandbox/backend/workspace failed), `agent` (the agent did not deliver: step budget, no finish, a declared output missing or rejected) or `human` (blocked, waiting on a person). The class decides the response (ADR-0178).
+- **Blocked** (item phase): waiting for a human — open questions, a used-up loop, or a recovery stop (class, reason and resuming action).
+- **Recovery** (ADR-0178): an `infrastructure` stop retries the same attempt (`-i<n>`, bounded by `maxInfraRetries`, default 2, no agent attempt used); an `agent` stop creates the next Unit/step attempt with an `attempt-failure` input; a `work` stop uses the existing loops; a `human` stop is `Blocked` with the class, reason and resuming action — never `Failed`, never a silent wait. The real backends classify stops: bwrap reports an interrupted runner or bad result as infrastructure, carries `failureClass` from `result.json`, and the data plane reports provider failures as infrastructure. Two documented exceptions keep ADR-0156/AC-M24-12: an infrastructure CheckRun blocks without a retry, and a Workspace preparation failure still ends the item `Failed`.
+- **attempt-failure**: the artifact the control plane records for a stopped Unit/step attempt (run, attempt, failure class, reason, last summary, step count), delivered as the next attempt's input.
+- **Recovery budget**: the item-level bound on automatic retries plus agent attempts (default 10, overridable per Workflow); when used the item is `Blocked` with the history of what was retried and why; a human restart or retry resets it.
+- **Stall check**: the per-reconcile check for an item that is not terminal, not `Blocked`, not waiting at an open Approval/Clarification/watch gate, and has nothing pending — a missing output is classified `agent`, a missing child `infrastructure`, acted on, recorded as a Warning event and shown on the Now strip. A missing child is derived from the typed `status.waiting` state (never message text), confirmed with the uncached reader (informer lag is never a stall), and recreated under the same name in the same round preserving the step/unit retry scope; a workspace re-prepare (re-pin) is not a stall.
+- **Retry** (human action): `WorkItem.spec.retry {id, unit | step}`, handled once per id: a Unit retry redoes that Unit and its downstream Units; a step retry redoes only that step; the console's Retry buttons write it through the UI-listener route. A ready Unit is refused (409 on the route), Retry during AwaitingApproval is 409, a Retry supersedes the stage's open gates and failed publication, and a review re-entry's persisted redo set/report survives a Unit retry while ready Units outside the retried closure are dropped; `reviewApproved` reads only the newest live approval of the stage.
+- **Pinned data plane** (ADR-0178 §5): a local factory start copies the data-plane entrypoint's directory into the data root and resolves the bwrap runner from that copy, so editing the working tree never changes what a run executes.
 
 ## Scoped checks (ADR-0155)
 - **Module scope**: what a scoped check runs on — `full`, `changed` (the modules owning the changed paths; dependents are never added, ADR-0206) or `none` (nothing it builds changed: passed, not applicable).
@@ -539,9 +546,9 @@ flowchart LR
 
 ## Re-fetch an item's latest source state (ADR-0141)
 - **Upstream state**: `spec.upstream { revision, updatedAt, observedAt }` — what the source last reported for a synced item; a sync records it and never moves the pinned `spec.revision`. An item whose upstream revision differs is **outdated**.
-- **Refresh from source**: re-fetching one item through a connector's optional `ItemGetter` (else a full source sync).
-- **Re-review at latest**: a human's rebase — `spec.revision` set to the upstream revision and a restart from the first stage in one patch; the workspace is re-prepared at the new head; refused while a publication is in flight.
-- **Automatic re-review**: a repository opted in (`spec.pullRequests.review.autoRebase`) has a pull request item re-reviewed at its moved head without a click, only before the verdict and after a settle window, through the same rebase as **Re-review at latest** (once per head, ADR-0211).
+- **Refresh from source**: re-fetching one item through a connector's optional `ItemGetter` (else fetching the source's items for it).
+- **Re-review at latest**: a human's rebase — fetches the item's current head from its source first (fail closed on a fetch error; never falls back to the stored upstream), then sets `spec.revision` to that fresh upstream revision and a restart from the first stage in one patch; the workspace is re-prepared at the new head; refused while a publication is in flight.
+- **Automatic re-review**: a repository opted in (`spec.pullRequests.review.autoRebase`) has a pull request item re-reviewed at its moved head without a click, only before the verdict and after a settle window, through the same rebase as **Re-review at latest** — including the fetch, once per head; a failed fetch warns and backs off (ADR-0211, ADR-0186).
 
 ## Select to give feedback or ask (ADR-0140)
 - **Selection popover**: selecting text in any rendered artifact opens Feedback (a draft note) or Ask (read-only, the passage quoted to the producing run's agent, threaded under the run).
@@ -564,7 +571,7 @@ flowchart LR
 - **Artifact preview / Read full**: how a long artifact renders everywhere in the console (ADR-0209): a faded ~10-line preview with a **Read full** toggle that expands it inline at its natural height — never an inner scroll area; a short artifact renders in full.
 - **Decide routes**: `POST /api/v1/approvals/{name}/decision` and `POST /api/v1/clarifications/{name}/answers` on the UI listener only, behind the `Decider`/`Answerer` ports; spec-only (the human-written fields), 409 on a superseded, decided or no-longer-open gate.
 - **Gate decision (input)**: the `gate-decision` input file carrying the reason of a gate whose latest live decision is a reject, delivered to every run that redoes the work until the gate is approved.
-- **Console principal**: `console (unauthenticated)`, the principal every console action is recorded under until auth exists; role-based approvers are shown, not enforced.
+- **Console principal**: `console (unauthenticated)`, the principal every console action is recorded under in the explicit loopback unauthenticated mode (single user; collaboration disabled; role-based approvers are shown, not enforced). With OIDC configured (ADR-0220/ADR-0223) actions are recorded under the signed-in principal `<issuer>#<subject>` and approver roles are enforced on mapped internal roles.
 - **Gate summary routes/reviews**: `onApprove`/`onReject` (where a decision sends the item, from the engine's compiler) and `reviews` (the artifact types a gate covers) on the UI API's `GateSummary`.
 - **result (of an item)**: the artifacts the item's furthest approved human gate covered, shown unfolded on the item page once the gate passed (ADR-0165).
 - **review downgrade**: a review the connector posted as a comment instead of the requested approve / request-changes because the forge forbids that event (e.g. on the reviewer's own pull request); recorded as `factoryDowngrade` on the publication's result and shown in the console (ADR-0165).
@@ -631,3 +638,14 @@ flowchart LR
 |---|---|
 | **Run image** | The image an agent run's runner container uses on the kubernetes backend: the resolved SandboxProfile's `image` (a toolchain image, ADR-0204), else `--runner-image`; recorded in `AgentRun.status.image`. |
 | **Cache run access** | `SandboxProfile.spec.caches[].runAccess`: `readOnly` (default — the profile's shared cache claim mounted read-only in runs) or `scratch` (a fresh writable per-pod directory, e.g. a build cache). Checks always write the cache. |
+
+## Team collaboration (ADR-0220, amended by ADR-0221, ADR-0223, M45)
+
+| Term | Meaning |
+|---|---|
+| **Console principal** | The signed-in OIDC user (`Principal {subject, email, groups, roles}`) the console server attaches to every read, write, stream, Rivet and Discussion call; actor identity and timestamps are server-attributed (ADR-0220 §1). `groups` are the raw IdP groups for display/audit only; `roles` are the mapped internal roles that authorize (ADR-0223). |
+| **Loopback unauthenticated mode** | An explicit dev-only mode that serves the console without identity; collaboration is disabled in it (no owner assignment). |
+| **Owner claim / transfer** | Authorized, optimistic-locked, audited assignment of `WorkItem.spec.owner`; manual items default to their creator, synced items stay unassigned until claimed; never inferred from a source username or agent, never a Kubernetes `ownerReference`. |
+| **Collaboration lease** | A per-item Kubernetes `Lease` (`sf-collab-<hash>`) that the ownership store takes to serialize owner transfers across processes; gate decisions share the in-process mutex and use optimistic locking (`resourceVersion`), not the Lease. |
+
+ADR-0221 removed ADR-0220 §3's peer feedback threads (`FeedbackThread`, owner disposition, accepted-input queue); inline `Feedback`, agent `Discussion` and forge pull-request feedback remain the human-input paths.

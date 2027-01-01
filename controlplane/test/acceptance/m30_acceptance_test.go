@@ -34,6 +34,7 @@ type prFetcher struct {
 	head    string
 	updated time.Time
 	gets    int
+	err     error
 }
 
 func (f *prFetcher) item() source.Item {
@@ -41,10 +42,16 @@ func (f *prFetcher) item() source.Item {
 		Revision: f.head, UpdatedAt: f.updated}
 }
 func (f *prFetcher) Fetch(context.Context, source.Source) ([]source.Item, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return []source.Item{f.item()}, nil
 }
 func (f *prFetcher) Get(_ context.Context, _ source.Source, id string) (source.Item, error) {
 	f.gets++
+	if f.err != nil {
+		return source.Item{}, f.err
+	}
 	return f.item(), nil
 }
 
@@ -156,18 +163,21 @@ func TestAC_M30_3_ConnectorGetsOneItem(t *testing.T) {
 // It is refused (409) while a publication of the old revision is in flight, when already at the latest revision, and
 // for an item without an upstream revision.
 func TestAC_M30_4_ReReviewAtLatest(t *testing.T) {
-	rig := newStepRig(t)
-	item := getItem(t, rig.c, "item-s")
+	rig := newStepRigFor(t, "prs-887")
+	item := getItem(t, rig.c, "prs-887")
 	item.Spec.Revision = revA
+	item.Spec.SourceRef = factoryv1.LocalRef{Name: "prs"}
 	item.Spec.ExternalRef = &factoryv1.ExternalRef{ID: "887", URL: "https://github.com/o/r/pull/887"}
 	item.Spec.RepositoryRefs = []factoryv1.LocalRef{{Name: "repo-a"}}
 	if err := rig.c.Update(context.Background(), item); err != nil {
 		t.Fatal(err)
 	}
+	f := &prFetcher{head: "", updated: time.Date(2026, 11, 30, 14, 1, 0, 0, time.UTC)}
+	syncer := prSyncer(rig.c, f)
 	// The item's workspace is Ready at the old revision.
 	ws := &factoryv1.Workspace{
-		ObjectMeta: metav1.ObjectMeta{Name: "item-s-repo-a", Namespace: "default"},
-		Spec:       factoryv1.WorkspaceSpec{WorkItemRef: factoryv1.LocalRef{Name: "item-s"}, RepositoryRef: factoryv1.LocalRef{Name: "repo-a"}, BaseRef: revA},
+		ObjectMeta: metav1.ObjectMeta{Name: "prs-887-repo-a", Namespace: "default"},
+		Spec:       factoryv1.WorkspaceSpec{WorkItemRef: factoryv1.LocalRef{Name: "prs-887"}, RepositoryRef: factoryv1.LocalRef{Name: "repo-a"}, BaseRef: revA},
 	}
 	if err := rig.c.Create(context.Background(), ws); err != nil {
 		t.Fatal(err)
@@ -178,20 +188,22 @@ func TestAC_M30_4_ReReviewAtLatest(t *testing.T) {
 	}
 	rig.drive(atVerdict)
 
-	base := uiServer(t, &ui.Handler{Client: rig.c, Namespace: "default", Rebaser: &restart.Rebaser{Client: rig.c}})
-	path := "/api/v1/workitems/item-s/rebase"
+	base := uiServer(t, &ui.Handler{Client: rig.c, Namespace: "default",
+		Rebaser: &restart.Rebaser{Client: rig.c, Refresher: source.RebaseRefresher{Syncer: syncer}}})
+	path := "/api/v1/workitems/prs-887/rebase"
 	if code, _ := uiPostJSON(t, base, path, `{}`); code != http.StatusConflict {
 		t.Fatalf("no upstream = %d, want 409", code)
 	}
-	item = getItem(t, rig.c, "item-s")
+	f.head = revB
+	item = getItem(t, rig.c, "prs-887")
 	item.Spec.Upstream = &factoryv1.UpstreamState{Revision: revB}
 	if err := rig.c.Update(context.Background(), item); err != nil {
 		t.Fatal(err)
 	}
 	// A publication of the old review still being delivered blocks the re-review.
 	msg := &factoryv1.OutboxMessage{
-		ObjectMeta: metav1.ObjectMeta{Name: "item-s-publish", Namespace: "default", OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: factoryv1.GroupVersion.String(), Kind: "WorkItem", Name: "item-s", UID: item.UID}}},
+		ObjectMeta: metav1.ObjectMeta{Name: "prs-887-publish", Namespace: "default", OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: factoryv1.GroupVersion.String(), Kind: "WorkItem", Name: "prs-887", UID: item.UID}}},
 		Spec: factoryv1.OutboxMessageSpec{Action: "publish-pr-review", ExternalID: "887"},
 	}
 	if err := rig.c.Create(context.Background(), msg); err != nil {
@@ -208,7 +220,7 @@ func TestAC_M30_4_ReReviewAtLatest(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("rebase = %d %s", code, out)
 	}
-	got := getItem(t, rig.c, "item-s")
+	got := getItem(t, rig.c, "prs-887")
 	if got.Spec.Revision != revB || got.Spec.Restart == nil || got.Spec.Restart.Stage != "" {
 		t.Fatalf("spec = revision %q restart %+v", got.Spec.Revision, got.Spec.Restart)
 	}
@@ -217,13 +229,13 @@ func TestAC_M30_4_ReReviewAtLatest(t *testing.T) {
 	}
 
 	// The engine restarts from the first stage and re-prepares the workspace at the new revision.
-	key := types.NamespacedName{Name: "item-s", Namespace: "default"}
+	key := types.NamespacedName{Name: "prs-887", Namespace: "default"}
 	for i := 0; i < 4; i++ {
 		if _, err := rig.wi.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got = getItem(t, rig.c, "item-s")
+	got = getItem(t, rig.c, "prs-887")
 	if got.Status.Stage != "analyze" || got.Status.RestartHandled != got.Spec.Restart.ID || got.Status.CandidateCommit != "" {
 		t.Fatalf("status = %+v", got.Status)
 	}
@@ -233,7 +245,7 @@ func TestAC_M30_4_ReReviewAtLatest(t *testing.T) {
 		}
 	}
 	var fresh factoryv1.Workspace
-	if err := rig.c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "item-s-repo-a"}, &fresh); err != nil {
+	if err := rig.c.Get(context.Background(), types.NamespacedName{Namespace: "default", Name: "prs-887-repo-a"}, &fresh); err != nil {
 		t.Fatal(err)
 	}
 	if fresh.Spec.BaseRef != revB || fresh.Status.Phase == factoryv1.WorkspaceReady {

@@ -17,6 +17,7 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/autorebase"
 	"github.com/ron96g/beltwise/controlplane/internal/itemstate"
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
+	"github.com/ron96g/beltwise/controlplane/internal/ui"
 )
 
 // AutoRebaseReconciler re-reviews a pull request item at its source's new head without a human click, while the review
@@ -78,6 +79,14 @@ func (r *AutoRebaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	head := item.Spec.Upstream.Revision
 	reason := autorebase.Reason(head)
 	if err := r.Rebaser.RebaseTo(ctx, item.Namespace, item.Name, head, autorebase.RestartID(head), reason); err != nil {
+		if errors.Is(err, ui.ErrUpstream) {
+			// A failed source fetch (ADR-0186 §2) is not a head that moved: retry with the controller's exponential
+			// backoff instead of polling the forge every 10s, and surface it on the item.
+			if r.Events != nil {
+				r.Events.Eventf(&item, corev1.EventTypeWarning, "AutoRebaseFailed", "re-review could not fetch the source: %v", err)
+			}
+			return ctrl.Result{}, err
+		}
 		// A refusal (the head moved again, a publication started, a concurrent change) is re-decided on the next event.
 		logf.FromContext(ctx).Info("auto re-review not started", "item", item.Name, "reason", err.Error())
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil

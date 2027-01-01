@@ -3,7 +3,8 @@ import { Group, Stack, Text, Title } from "@mantine/core";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { PageError } from "../../../components/PageError";
 import { ResourceTable } from "../../../components/ResourceTable";
-import { getBrowsableKinds, getResources, type BrowsableKind, type ResourceDoc } from "../../../lib/api";
+import type { BrowsableKind, ResourceDoc } from "../../../lib/api";
+import { getBrowsableKinds, getResources } from "../../../lib/server/api";
 
 // The read-only resource browser's list (ADR-0130 §2), ported from v1's `resources/[plural]` page. It is a server
 // component: it reads the UI API (the kind's info and its resources) through the console's server-side read seam

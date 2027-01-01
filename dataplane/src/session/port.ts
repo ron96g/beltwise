@@ -181,6 +181,11 @@ export type RunStatus = "succeeded" | "failed";
 /** What a finished run reports. `finish` is raw and UNTRUSTED. */
 export interface RunResult {
   status: RunStatus;
+  /**
+   * Why a failed run failed (ADR-0178): `infrastructure` (the sandbox, backend or a provider failed — retry the same
+   * attempt) or `agent` (the agent did not deliver — a new attempt). Absent is treated as `agent` by the control plane.
+   */
+  failureClass?: "infrastructure" | "agent";
   finish?: unknown;
   /**
    * The structured outcome the run reported in its accepted `finish` payload (e.g. `accept`, `pass`, `fail`). Absent

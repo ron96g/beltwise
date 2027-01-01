@@ -25,6 +25,9 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/workflow"
 )
 
+// minimalPRReviewReport is a schema-valid pr-review-report for scripted judge runs that do not override it.
+const minimalPRReviewReport = `{"verdict":"accepted","summary":"The change is accepted.","rationale":"It matches the approved plan.","accepted":[],"requiredChanges":[],"findings":[]}`
+
 func p1Branch(name string) factoryv1.FanOutBranchSpec {
 	return factoryv1.FanOutBranchSpec{Name: name, AgentRef: factoryv1.LocalRef{Name: name + "-reviewer"},
 		SkillRefs: []factoryv1.LocalRef{{Name: name + "-review"}}, Model: &factoryv1.AgentModel{Tier: "fast"}, Focus: "look at " + name}
@@ -62,13 +65,26 @@ type p1Rig struct {
 	ar *controller.AgentRunReconciler
 }
 
+// deleteJudgeReports removes the scripted default judge report so a test can publish its own report artifact.
+func deleteJudgeReports(t *testing.T, c client.Client) {
+	t.Helper()
+	for _, a := range listArtifacts(t, c) {
+		if a.Spec.ArtifactTypeRef.Name == "pr-review-report" && a.Spec.ProducedBy != nil && strings.Contains(a.Spec.ProducedBy.Name, "review-judge") {
+			if err := c.Delete(context.Background(), &a); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func newP1(t *testing.T, wf *factoryv1.Workflow) *p1Rig {
 	scheme := testScheme(t)
 	c := testClient(t, scheme, wf, itemOf("item-1", wf.Name),
 		artifactTypeResource(t, fanout.FindingsType), artifactTypeResource(t, fanout.SummaryType), artifactTypeResource(t, "pr-review-report"))
 	dp := runtimepkg.NewFake()
 	dp.Done = true
-	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "accepted"}
+	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "accepted",
+		Artifacts: []runtimepkg.Artifact{{Type: "pr-review-report", Format: "json", Content: minimalPRReviewReport}}}
 	dp.Results = map[string]runtimepkg.RunResult{}
 	wi, ar := reconcilers(scheme, c, dp)
 	ar.ArtifactTypes = artifactResolver(c)
@@ -285,7 +301,8 @@ func TestAC_P1_5_PublishChecksAttribution(t *testing.T) {
 	rig := newP1(t, p1Workflow(4, "security", "design"))
 	rig.succeed("security", 1, "sec-1", "sec-2")
 	rig.succeed("design", 1, "des-1")
-	drive(t, rig.wi, rig.ar, rig.c, "item-1", reached("Done")) // the judge run exists (it recorded no report)
+	drive(t, rig.wi, rig.ar, rig.c, "item-1", reached("Done")) // the judge run exists
+	deleteJudgeReports(t, rig.c)
 	publish := (&tools.ArtifactPublisher{Client: rig.c, Types: artifactResolver(rig.c), Namespace: "default",
 		Validators: map[string]tools.ArtifactValidator{"pr-review-report": tools.ValidatorChain{&fanout.Validator{Client: rig.c}}}}).Tool()
 	call := func(run, findings, dropped string) map[string]any {

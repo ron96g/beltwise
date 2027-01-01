@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
 )
 
 // The decide routes (ADR-0135): the human acts at a gate from the console. They live on the UI listener only (never
@@ -22,8 +24,13 @@ type Decision struct {
 	Reason string
 	// CheckedCriteria are the criteria the human ticked (recorded, not enforced).
 	CheckedCriteria []string
-	// By is the deciding principal.
+	// By is the deciding principal (the authenticated principal; never a client-supplied name).
 	By string
+	// Roles are the principal's mapped internal roles, checked against the gate's approver roles when EnforceApprovers
+	// is set (ADR-0220 §1, ADR-0223: a collaborator without the approver role cannot decide a gate).
+	Roles []string
+	// EnforceApprovers is set by the authenticated UI listener: role-based gate approvers are enforced.
+	EnforceApprovers bool
 }
 
 // Decider records a human's decision on an Approval (ISP: the handler needs only this).
@@ -50,28 +57,49 @@ type DecisionAnswerer interface {
 
 // The decide/answer ports' client errors: 404, 409 (superseded, already decided/answered, not pending), 400 invalid.
 var (
-	ErrNotFound = errors.New("not found")
-	ErrConflict = errors.New("conflict")
-	ErrInvalid  = errors.New("invalid")
+	ErrNotFound  = errors.New("not found")
+	ErrConflict  = errors.New("conflict")
+	ErrInvalid   = errors.New("invalid")
+	ErrForbidden = errors.New("forbidden")
 )
 
 // ConsolePrincipal is the principal every console action is recorded under until auth exists (rule 9, ADR-0135 §4).
 // It is deliberately not a person: role-based approvers are not enforced yet.
 const ConsolePrincipal = "console (unauthenticated)"
 
-// principal is the auth seam: the one place a request is bound to who acts. No auth yet, so it is the fixed console
-// principal; a later auth layer replaces this body.
+// principal is the auth seam: the one place a request is bound to who acts. With a verified OIDC Principal it is the
+// principal's audit name (server-attributed, never a client-supplied body field, ADR-0220 §1); in the loopback-only
+// unauthenticated mode it stays the fixed console principal. An action the in-site assistant prepared and the human
+// confirmed is recorded as the human's, with the assistant alongside (ADR-0142 §4).
 func (h *Handler) principal(r *http.Request) string {
-	p := ConsolePrincipal
-	if h.Principal != "" {
-		p = h.Principal
+	p := ""
+	if r != nil {
+		if who, ok := auth.PrincipalFrom(r.Context()); ok {
+			p = who.AuditName()
+		}
 	}
-	// An action the in-site assistant prepared and the human confirmed is recorded as the human's, with the
-	// assistant alongside (ADR-0142 §4). Only the known assistant marker is accepted, so a header cannot forge a name.
+	if p == "" {
+		p = ConsolePrincipal
+		if h.Principal != "" {
+			p = h.Principal
+		}
+	}
 	if r != nil && r.Header.Get(ViaHeader) == AssistantAgent {
 		p += " via " + AssistantAgent
 	}
 	return p
+}
+
+// principalRoles returns the authenticated principal's mapped internal roles when authenticated (ADR-0223).
+func (h *Handler) principalRoles(r *http.Request) []string {
+	if !h.authenticated() || r == nil {
+		return nil
+	}
+	p, ok := auth.PrincipalFrom(r.Context())
+	if !ok {
+		return nil
+	}
+	return p.Roles
 }
 
 // ViaHeader marks a write the assistant prepared and the human confirmed (ADR-0142 §4).
@@ -104,7 +132,8 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, name string) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	d := Decision{Decision: body.Decision, Reason: strings.TrimSpace(body.Reason), CheckedCriteria: body.Criteria, By: h.principal(r)}
+	d := Decision{Decision: body.Decision, Reason: strings.TrimSpace(body.Reason), CheckedCriteria: body.Criteria,
+		By: h.principal(r), Roles: h.principalRoles(r), EnforceApprovers: h.authenticated()}
 	switch d.Decision {
 	case "approve":
 	case "reject":
@@ -155,6 +184,8 @@ func (h *Handler) writeActionResult(w http.ResponseWriter, r *http.Request, err 
 	switch {
 	case errors.Is(err, ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, ErrForbidden):
+		http.Error(w, err.Error(), http.StatusForbidden)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErrInvalid):

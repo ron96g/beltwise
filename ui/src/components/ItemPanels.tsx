@@ -11,6 +11,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 
 import type { ArtifactSummary, CheckRunSummary, ItemDetail, UnitSummary } from "../lib/api";
 import { ChangeBadge } from "./ChangeSummary";
+import { RetryButton } from "./RetryButton";
 import { ScopeChip } from "./ScopeChip";
 import { attemptLabel } from "../lib/now";
 import { groupAttempts, stripSandboxHeader, type AttemptGroup } from "../lib/attempts";
@@ -336,6 +337,9 @@ function UnitProgressPanel({ detail }: { detail: ItemDetail }) {
                   <Badge variant="outline" color={unit.failedCheck ? "orange" : "gray"} size="xs" data-attempt-chip={unit.id}>
                     {attemptLabel(unit)}
                   </Badge>
+                ) : null}
+                {unit.state !== "ready" && unit.state !== "pending" ? (
+                  <RetryButton item={detail.item.name} unit={unit.id} />
                 ) : null}
               </Table.Td>
               <Table.Td>

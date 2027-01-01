@@ -14,6 +14,7 @@ import {
   AppShell as MantineAppShell,
   Badge,
   Box,
+  Button,
   Group,
   NavLink,
   ScrollArea,
@@ -46,11 +47,12 @@ import {
   IconTemplate,
   IconShieldCheck,
   IconTopologyStar3,
+  IconUsers,
   type Icon,
 } from "@tabler/icons-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useConsoleOnline } from "../lib/use-console-online";
 import { HEADER_LABELS, headerState, type HeaderLiveState, type LiveState } from "../lib/live";
@@ -95,6 +97,7 @@ const NAV: { title: string; entries: NavEntry[] }[] = [
       { label: "Skills", href: "/resources/skills", icon: IconBook, kind: "Skill" },
       { label: "Artifact types", href: "/resources/artifacttypes", icon: IconTemplate, kind: "ArtifactType" },
       { label: "Approval policies", href: "/resources/approvalpolicies", icon: IconShieldCheck, kind: "ApprovalPolicy" },
+      { label: "Role mappings", href: "/resources/rolemappings", icon: IconUsers, kind: "RoleMapping" },
     ],
   },
   {
@@ -128,6 +131,28 @@ export interface AppShellProps {
   onToggleLive?: () => void;
   /** The browsable kinds' counts, so each nav entry shows a live badge (ADR-0130 §2). */
   counts?: Record<string, number>;
+  /** The signed-in user (ADR-0220 §4); absent in the loopback unauthenticated mode. groups are the raw IdP groups for
+   * display/audit; roles are the mapped internal roles that carry authority (ADR-0223). */
+  user?: { subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] };
+}
+
+/** UserMenu is the header's signed-in user and logout (ADR-0220 §4). Presentational; the logout posts to the console
+ * server's logout route, which clears the server-side session. */
+export function UserMenu({ user }: { user?: { subject: string; email?: string; displayName?: string } }) {
+  if (!user) return null;
+  const label = user.email || user.displayName || user.subject;
+  return (
+    <Group gap={6} wrap="nowrap" data-user-menu>
+      <Text size="xs" c="dimmed" title={user.subject} data-signed-in-user>
+        {label}
+      </Text>
+      <form action="/api/auth/logout" method="post">
+        <Button type="submit" size="compact-xs" variant="subtle" color="gray" data-logout>
+          Log out
+        </Button>
+      </form>
+    </Group>
+  );
 }
 
 /** Brand is the shell's header brand: the factory mark and the product name, linking home. */
@@ -262,7 +287,7 @@ export function ActionCountBadge({ count }: { count?: number }) {
 // Pages whose content uses the full width instead of the 1440px column (the board's five columns, ADR-0194).
 const WIDE_ROUTES = ["/board"];
 
-export function AppShell({ children, assistant, pathname, online = true, live, onToggleLive, counts, dataPlane, actionCount }: AppShellProps) {
+export function AppShell({ children, assistant, pathname, online = true, live, onToggleLive, counts, dataPlane, actionCount, user }: AppShellProps) {
   return (
     <MantineAppShell header={{ height: 52 }} navbar={{ width: 230, breakpoint: "sm" }} padding="lg">
       <MantineAppShell.Header>
@@ -272,6 +297,7 @@ export function AppShell({ children, assistant, pathname, online = true, live, o
             <ActionCountBadge count={actionCount} />
             <DataPlaneBadge backend={dataPlane} />
             <HeaderStatus online={online} live={live} onToggle={onToggleLive} />
+            <UserMenu user={user} />
             <ColorSchemeControl />
           </Group>
         </Group>
@@ -298,8 +324,27 @@ export function ConnectedAppShell({ children, assistant }: { children: ReactNode
   const counts = useResourceKinds();
   const actionCount = useActionCount();
   const live = useLiveUpdates(pathname);
+  const [user, setUser] = useState<{ subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] } | undefined>();
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => {
+        if (res.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+          window.location.assign("/login");
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
+      .then((data: { mode?: string; user?: { subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] } | null } | null) => {
+        if (alive && data?.mode === "oidc" && data.user) setUser(data.user);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   return (
-    <AppShell pathname={pathname ?? undefined} online={online} live={live.state} onToggleLive={live.toggle} assistant={assistant} counts={counts} dataPlane={dataPlane} actionCount={actionCount}>
+    <AppShell pathname={pathname ?? undefined} online={online} live={live.state} onToggleLive={live.toggle} assistant={assistant} counts={counts} dataPlane={dataPlane} actionCount={actionCount} user={user}>
       {children}
     </AppShell>
   );

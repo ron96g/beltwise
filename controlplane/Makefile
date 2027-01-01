@@ -138,13 +138,13 @@ mermaid-check/node_modules/.package-lock.json: mermaid-check/package.json mermai
 # Both run targets resolve definitions from the cluster: `make install`, then apply them from the manifests repository
 # (kubectl apply -k "github.com/ron96g/software-factory-manifests//overlays/kind?ref=main", ADR-0195).
 run: manifests generate fmt vet mermaid-check ## Run a controller from your host with the fake data plane (reads ./.env when present).
-	go run ./cmd $(if $(wildcard .env),--env-file=.env,) $(STATE_FLAGS) $(MERMAID_CHECK)
+	go run ./cmd $(if $(wildcard .env),--env-file=.env,) $(STATE_FLAGS) $(MERMAID_CHECK) --ui-unauthenticated
 
 .PHONY: run-bwrap
 run-bwrap: manifests generate fmt vet mermaid-check ## Run a controller from your host that executes real agents in the bwrap sandbox.
 	go run ./cmd $(if $(wildcard .env),--env-file=.env,) $(STATE_FLAGS) --runtime-backend=bwrap \
 		--runner=$(abspath $(CURDIR)/../dataplane/runner.ts) \
-		--node=$(NODE) --mermaid-check=$(CURDIR)/mermaid-check/check.mjs
+		--node=$(NODE) --mermaid-check=$(CURDIR)/mermaid-check/check.mjs --ui-unauthenticated
 
 .PHONY: migrate-data-root
 migrate-data-root: ## Copy the old checkout-relative .data/ state into DATA_ROOT once (never deletes, never overwrites; ADR-0174 §6).

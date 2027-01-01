@@ -9,3 +9,4 @@ resources:
   - repository.yaml
   - workflow.yaml
   - source.yaml
+  - role-mapping.yaml

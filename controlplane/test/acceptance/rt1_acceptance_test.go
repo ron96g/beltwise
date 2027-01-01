@@ -384,6 +384,8 @@ func TestAC_RT1_6_RetrospectiveImplementsAcceptedItems(t *testing.T) {
 		dp.Exports["retro-1-implement-apply-action-items"+r] = runtimepkg.Export{Path: bundle, Ref: "refs/heads/main"}
 		dp.Results["retro-1-ship-describe-change"+r] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
 			Artifacts: []runtimepkg.Artifact{{Type: "pr-description", Format: "json", Content: prDescription("retro")}}}
+		dp.Results["retro-1-implement-apply-action-items"+r] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
+			Artifacts: []runtimepkg.Artifact{{Type: "source-code", Format: "git-ref", Content: "refs/heads/main"}}}
 	}
 	rig := retroRig(t, dp)
 	ctx := context.Background()
@@ -599,6 +601,8 @@ func driveRetroToImplement(t *testing.T, result *checks.Result) (*factoryPlanRig
 		dp.Results["retro-1-analyze-propose"+r] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
 			Artifacts: []runtimepkg.Artifact{{Type: "retrospective-report", Format: "json", Content: report}}}
 		dp.Results["retro-1-analyze-challenge"+r] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "approve", Artifacts: []runtimepkg.Artifact{review}}
+		dp.Results["retro-1-implement-apply-action-items"+r] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
+			Artifacts: []runtimepkg.Artifact{{Type: "source-code", Format: "git-ref", Content: "refs/heads/main"}}}
 	}
 	dp.Exports["retro-1-implement-apply-action-items-r3"] = runtimepkg.Export{Path: bundle, Ref: "refs/heads/main"}
 	retroCheckExec = &checks.FakeExecutor{Result: result}

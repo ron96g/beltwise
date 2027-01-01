@@ -1,0 +1,104 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: rolemappings.factory.ai-dlc.io
+spec:
+  group: factory.ai-dlc.io
+  names:
+    kind: RoleMapping
+    listKind: RoleMappingList
+    plural: rolemappings
+    singular: rolemapping
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.issuer
+      name: Issuer
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          RoleMapping is a definition CRD (ADR-0223): maps IdP OIDC group names to the factory's internal roles, resolved from
+          the API server (rule 22). Multiple RoleMappings in a namespace are unioned; only issuer-matched entries apply.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              RoleMappingSpec maps the IdP's OIDC group names to the factory's internal roles (ADR-0223). Internal roles are one
+              vocabulary: they are the Kubernetes group strings a SubjectAccessReview checks and the role names a workflow gate's
+              approvers list. Raw IdP groups never authorize anything.
+            properties:
+              issuer:
+                description: Issuer is the exact OIDC issuer URL whose tokens this
+                  mapping applies to (a trailing slash is ignored).
+                maxLength: 2048
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: issuer must not be blank
+                  rule: self.trim() != ''
+              roles:
+                description: Roles maps an internal role to the IdP groups that grant
+                  it.
+                items:
+                  description: RoleMappingEntry is one internal role and the IdP groups
+                    that grant it.
+                  properties:
+                    groups:
+                      description: Groups are the IdP group names that grant the role.
+                      items:
+                        maxLength: 253
+                        type: string
+                      maxItems: 256
+                      minItems: 1
+                      type: array
+                    name:
+                      description: Name is the internal role (used as the Kubernetes
+                        RBAC group and matched against gate approver roles).
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - groups
+                  - name
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'role name must be non-empty and must not start with
+                      system:'
+                    rule: self.name.trim().size() > 0 && !self.name.lowerAscii().startsWith('system:')
+                  - message: 'groups must be non-empty and must not start with system:'
+                    rule: self.groups.size() > 0 && self.groups.all(g, g.trim().size()
+                      > 0 && !g.lowerAscii().startsWith('system:'))
+                maxItems: 128
+                minItems: 1
+                type: array
+            required:
+            - issuer
+            - roles
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

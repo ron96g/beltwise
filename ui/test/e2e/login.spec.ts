@@ -1,5 +1,5 @@
 // Browser acceptance tests for the login page (ADR-0192): AC-M42-1 (a full-viewport WebGL scene outside the app shell,
-// whose intro runs stars → supernova → zoom → login), AC-M42-2 (the form pops up only after the zoom), AC-M42-3 (skip,
+// whose intro runs stars → sunrise → zoom → login), AC-M42-2 (the form pops up only after the zoom), AC-M42-3 (skip,
 // and the gentle intro under reduced motion), AC-M42-4 (signing in is a stub that sends the credentials nowhere),
 // AC-M42-5 (the background keeps moving behind the login). The auto `consoleErrors` fixture fails any test that logs a
 // console error.
@@ -59,7 +59,7 @@ test("AC-M42-1: /login renders a full-viewport WebGL star field without the app 
 
   await expect(scene(page)).toHaveAttribute("data-phase", "login", { timeout: INTRO });
   const order = (await phases(page)).map((e) => e.split(":")[0]);
-  expect(order.filter((p, i) => order.indexOf(p) === i)).toEqual(["stars", "supernova", "zoom", "login"]);
+  expect(order.filter((p, i) => order.indexOf(p) === i)).toEqual(["stars", "sunrise", "zoom", "login"]);
 });
 
 test("AC-M42-2: the sign-in form is hidden during the intro and pops up once the camera has zoomed in", async ({ page }) => {
@@ -101,7 +101,7 @@ test("AC-M42-3: under reduced motion the gentle intro plays the same phases befo
   await expect(form(page)).toHaveCount(0);
   await expect(form(page)).toBeVisible({ timeout: INTRO });
   const order = (await phases(page)).map((e) => e.split(":")[0]);
-  expect(order.filter((p, i) => order.indexOf(p) === i)).toEqual(["stars", "supernova", "zoom", "login"]);
+  expect(order.filter((p, i) => order.indexOf(p) === i)).toEqual(["stars", "sunrise", "zoom", "login"]);
 });
 
 test("AC-M42-4: signing in checks nothing, sends the credentials nowhere and enters the console", async ({ page }) => {

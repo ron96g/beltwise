@@ -1,5 +1,5 @@
 import type { SyncableSource } from "../components/SyncButton";
-import { getResources } from "./api";
+import { getResources } from "./server/api";
 
 /** The syncable sources are the ones that are not the `manual`/`internal` origins, exactly as v1 filtered them. */
 export async function getSyncableSources(): Promise<SyncableSource[]> {

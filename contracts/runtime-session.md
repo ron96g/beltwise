@@ -139,7 +139,7 @@ at large, and never a reference back to it (no remote, no alternates).
 
 | Operation | Returns |
 |---|---|
-| `poll` | non-blocking: `{ done, result }`. `result` is `succeeded` \| `failed`, with the untrusted `finish` payload, the reported `outcome` (the structured verdict the model gave in its accepted `finish`, e.g. `accept`/`pass`/`fail`; absent when it reported none), `message`, `usage` and the reported `artifacts`. A provider failure is a `failed` result carrying the provider's message (ADR-0201); a transient provider blip is retried inside the run, never surfaced as a `waiting` state. |
+| `poll` | non-blocking: `{ done, result }`. `result` is `succeeded` \| `failed`, with `failureClass` (`infrastructure` \| `agent`; absent is `agent`, ADR-0178 §1), the untrusted `finish` payload, the reported `outcome` (the structured verdict the model gave in its accepted `finish`, e.g. `accept`/`pass`/`fail`; absent when it reported none), `message`, `usage` and the reported `artifacts`. A provider failure is a `failed` result carrying the provider's message (ADR-0201) and `failureClass: infrastructure`; a transient provider blip is retried inside the run, never surfaced as a `waiting` state. |
 | `events(afterSeq)` | `RuntimeEvent[]`: `seq`, `role`, `content`, `meta` — **reported**, untrusted |
 | `export` | `Export`: a git bundle path + ref — the one data-in path; ingested into a bare mirror (a runner pod uploads it with `POST /export`, below) |
 | `cancel` / `dispose` | ok (idempotent) |
@@ -184,8 +184,9 @@ run-token-scoped routes on the runtime listener (also in `services.Routes`, neve
 | `POST /run/events` | `{ "events": [RuntimeEvent…] }`, one batch ≤ 1 MiB (`413` beyond). **Append-only and idempotent by `seq`**: an event whose `seq` is not above the last stored one is skipped, so a retried batch is harmless. Bounded in total (20 000 events, 32 MiB; `413`). `204` on success, `409` after the result. |
 | `POST /run/result` | `{ "export": "uploaded" \| "none", "result": RunResult }`, ≤ 8 MiB (`413`). **Once**: `201` stored, `200` the same bytes again, `409` different. With `"export": "uploaded"` it is refused with `412` until the run's `POST /export` is stored, so the order is always **export → result → end**; after the result the run takes no export or events (`409`) — **the result seals the export**, and a result stating `"none"` has no export even if a bundle was uploaded. |
 
-The result is **untrusted input**, parsed by the control plane exactly like bwrap's `result.json`; the events stay
-**reported** (rule 14). The run ends — its token Secret deleted, its token revoked by the controller — only once a result
+The result is **untrusted input**, parsed by the control plane exactly like bwrap's `result.json` (including its
+optional `failureClass` — `infrastructure` when the sandbox/backend/provider failed, `agent` when the run did not
+deliver; ADR-0178); the events stay **reported** (rule 14). The run ends — its token Secret deleted, its token revoked by the controller — only once a result
 is accepted. A pod in a terminal phase without an accepted result is an `infrastructure` failure after a bounded grace
 (30 s), one that disappeared at once (ADR-0178); its log is read only as a bounded tail for that message. The workload
 in the pod can post as the runner — the same trust domain as under bwrap, where it can write the run directory.

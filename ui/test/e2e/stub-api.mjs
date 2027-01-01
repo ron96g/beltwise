@@ -511,6 +511,14 @@ const DEFINITION_RESOURCES = {
       spec: { format: "json", description: "A plan of the work" },
     },
   ],
+  rolemappings: [
+    {
+      apiVersion: "factory.ai-dlc.io/v1alpha1",
+      kind: "RoleMapping",
+      metadata: { name: "example-idp", namespace: "default", resourceVersion: "1012" },
+      spec: { issuer: "https://idp.example.com/realms/factory", roles: [{ name: "tech-lead", groups: ["sso-tech-leads"] }] },
+    },
+  ],
 };
 
 const INTEGRATION_RESOURCES = {
@@ -575,6 +583,7 @@ const KINDS = [
   { kind: "Skill", plural: "skills", scope: "definition" },
   { kind: "ArtifactType", plural: "artifacttypes", scope: "definition" },
   { kind: "ApprovalPolicy", plural: "approvalpolicies", scope: "definition" },
+  { kind: "RoleMapping", plural: "rolemappings", scope: "definition" },
   { kind: "Repository", plural: "repositories", scope: "integration" },
   { kind: "Source", plural: "sources", scope: "integration" },
   { kind: "ModelProvider", plural: "modelproviders", scope: "integration" },

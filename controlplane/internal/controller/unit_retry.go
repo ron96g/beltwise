@@ -47,7 +47,9 @@ func (r *WorkItemReconciler) currentUnitRun(ctx context.Context, item *factoryv1
 			factoryv1.IsSuperseded(run.Labels) || run.Labels[factoryv1.RunRoundLabel] != round {
 			continue
 		}
-		if cur == nil || runAttempt(run) > runAttempt(cur) {
+		if cur == nil || runAttempt(run) > runAttempt(cur) ||
+			(runAttempt(run) == runAttempt(cur) && (run.CreationTimestamp.Time.After(cur.CreationTimestamp.Time) ||
+				(run.CreationTimestamp.Equal(&cur.CreationTimestamp) && run.Name > cur.Name))) {
 			cur = run
 		}
 	}
@@ -57,18 +59,22 @@ func (r *WorkItemReconciler) currentUnitRun(ctx context.Context, item *factoryv1
 // createUnitRun creates a Unit's attempt run (deterministic name, rule 6). A retry also reads the check-failures
 // artifact of the previous attempt and, like every run, starts from the item's candidate commit — the code the
 // previous attempt produced (ADR-0127).
-func (r *WorkItemReconciler) createUnitRun(ctx context.Context, item *factoryv1.WorkItem, compiled *workflow.Compiled, stage workflow.Stage, u units.Unit, ready []factoryv1.Workspace, attempt int, redo unitRedo) error {
+func (r *WorkItemReconciler) createUnitRun(ctx context.Context, item *factoryv1.WorkItem, compiled *workflow.Compiled, stage workflow.Stage, u units.Unit, ready []factoryv1.Workspace, attempt int, redo unitRedo, failureInput string) error {
 	outputs := append([]string{}, stage.Outputs...)
 	if !contains(outputs, compiled.UnitResult) {
 		outputs = append(outputs, compiled.UnitResult)
 	}
 	inputs := append([]string{}, stage.Inputs...)
 	task := unitTask(stage.Name, u, compiled.UnitResult, outputs)
-	if attempt > 1 {
-		if !contains(inputs, CheckFailuresType) {
-			inputs = append(inputs, CheckFailuresType)
+	if failureInput != "" {
+		if !contains(inputs, failureInput) {
+			inputs = append(inputs, failureInput)
 		}
-		task += fmt.Sprintf("\nThis is attempt %d: the previous attempt's readiness checks failed. Read the %s input, fix the cause in the code you find (it already holds the previous attempt's changes), and publish a new %s.", attempt, CheckFailuresType, compiled.UnitResult)
+		if failureInput == CheckFailuresType {
+			task += fmt.Sprintf("\nThis is attempt %d: the previous attempt's readiness checks failed. Read the %s input, fix the cause in the code you find (it already holds the previous attempt's changes), and publish a new %s.", attempt, CheckFailuresType, compiled.UnitResult)
+		} else {
+			task += fmt.Sprintf("\nThis is attempt %d: the previous attempt stopped without delivering its result. Read the %s input for what happened, fix the cause, and publish a new %s.", attempt, failureInput, compiled.UnitResult)
+		}
 	}
 	// A Unit a review loop redoes reads the triggering report and fixes its findings on top of the current candidate
 	// (ADR-0179 §3).
@@ -131,10 +137,9 @@ func (r *WorkItemReconciler) retryUnit(ctx context.Context, item *factoryv1.Work
 	}
 	for _, cr := range failed {
 		if cr.Status.FailureClass == factoryv1.FailureClassInfrastructure {
-			item.Status.Phase = phaseBlocked
-			item.Status.Message = fmt.Sprintf("unit %s: check %s/%s could not run (infrastructure, no attempt used): %s — fix it and restart",
+			reason := fmt.Sprintf("unit %s: check %s/%s could not run (infrastructure, no attempt used): %s",
 				u.ID, cr.Spec.RepositoryRef.Name, cr.Spec.Check, cr.Status.Message)
-			res, err := r.updateStatus(ctx, item)
+			res, err := r.blockHuman(ctx, item, reason, "fix the environment, then restart the stage")
 			return true, res, err
 		}
 	}
@@ -150,13 +155,20 @@ func (r *WorkItemReconciler) retryUnit(ctx context.Context, item *factoryv1.Work
 	if err := r.ensureCheckFailures(ctx, item, stage.Name, run, failed); err != nil {
 		return true, ctrl.Result{}, err
 	}
-	if err := r.createUnitRun(ctx, item, compiled, stage, u, ready, attempt+1, redo); err != nil {
+	ok, res, cerr := r.consumeRecovery(ctx, item, compiled, factoryv1.RecoveryEntry{
+		Run: run.Name, Stage: stage.Name, Step: u.ID, Unit: u.ID, Attempt: int32(attempt + 1),
+		Class: factoryv1.FailureClassWork, Reason: last, Action: "check-retry",
+	})
+	if cerr != nil || !ok {
+		return true, res, cerr
+	}
+	if err := r.createUnitRun(ctx, item, compiled, stage, u, ready, attempt+1, redo, CheckFailuresType); err != nil {
 		return true, ctrl.Result{}, err
 	}
 	item.Status.Phase = phaseRunning
 	item.Status.Message = fmt.Sprintf("unit %s attempt %d/%d · %s", u.ID, attempt+1, stage.Loop.MaxAttempts+1, last)
-	res, err := r.updateStatus(ctx, item)
-	return true, res, err
+	res, uerr := r.updateStatus(ctx, item)
+	return true, res, uerr
 }
 
 // checkFailures is the check-failures artifact's content (the ArtifactType's schema).
@@ -263,9 +275,9 @@ func (r *WorkItemReconciler) retryIncompleteUnit(ctx context.Context, item *fact
 	last := fmt.Sprintf("attempt %s: %s", run.Name, missingOutputMessage(run))
 	recordRunExport(item, run)
 	if stage.Loop == nil {
-		item.Status.Phase = phaseBlocked
-		item.Status.Message = fmt.Sprintf("unit %s of stage %s is incomplete: %s — restart to continue", u.ID, stage.Name, last)
-		return r.updateStatus(ctx, item)
+		return r.blockHuman(ctx, item,
+			fmt.Sprintf("unit %s of stage %s is incomplete: %s", u.ID, stage.Name, last),
+			"retry the unit or restart the stage to continue")
 	}
 	used, err := r.loopAttempts(ctx, item, stage.Name, u.ID)
 	if err != nil {
@@ -274,8 +286,18 @@ func (r *WorkItemReconciler) retryIncompleteUnit(ctx context.Context, item *fact
 	if used >= int(stage.Loop.MaxAttempts) {
 		return r.blockExhausted(ctx, item, fmt.Sprintf("unit %s of stage %s", u.ID, stage.Name), stage.Loop, last)
 	}
+	if err := r.ensureAttemptFailure(ctx, item, run); err != nil {
+		return ctrl.Result{}, err
+	}
+	ok, res, err := r.consumeRecovery(ctx, item, compiled, factoryv1.RecoveryEntry{
+		Run: run.Name, Stage: stage.Name, Step: u.ID, Unit: u.ID, Attempt: int32(runAttempt(run) + 1),
+		Class: factoryv1.FailureClassAgent, Reason: last, Action: "agent-attempt",
+	})
+	if err != nil || !ok {
+		return res, err
+	}
 	attempt := runAttempt(run)
-	if err := r.createUnitRun(ctx, item, compiled, stage, u, ready, attempt+1, redo); err != nil {
+	if err := r.createUnitRun(ctx, item, compiled, stage, u, ready, attempt+1, redo, AttemptFailureType); err != nil {
 		return ctrl.Result{}, err
 	}
 	item.Status.Phase = phaseRunning

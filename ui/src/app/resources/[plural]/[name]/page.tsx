@@ -4,7 +4,8 @@ import { stringify } from "yaml";
 import { ErrorNotice } from "../../../../components/ErrorNotice";
 import { PageError } from "../../../../components/PageError";
 import { ResourceDetailView } from "../../../../components/ResourceDetailView";
-import { ApiError, getBrowsableKinds, getResource, type ResourceDoc } from "../../../../lib/api";
+import { ApiError, type ResourceDoc } from "../../../../lib/api";
+import { getBrowsableKinds, getResource } from "../../../../lib/server/api";
 
 // The read-only resource browser's detail (ADR-0130 §2), ported from v1's `resources/[plural]/[name]` page. It is a
 // server component: it reads the resource through the console's server-side read seam (ADR-0109 §3) and hands it to the

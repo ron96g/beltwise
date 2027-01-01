@@ -73,7 +73,7 @@ export interface OpenCodeRunOutcome {
   /** The step budget ran out without an accepted `finish`. */
   exhausted: boolean;
   /** A model/provider failure that ended the run, after any bounded transient retries (ADR-0201). */
-  error?: { message: string };
+  error?: { message: string; failureClass?: "infrastructure" | "agent" };
 }
 
 export interface OpenCodeRuntime {

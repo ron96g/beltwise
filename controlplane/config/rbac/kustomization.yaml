@@ -43,4 +43,7 @@ resources:
   - agentrun_admin_role.yaml
   - agentrun_editor_role.yaml
   - agentrun_viewer_role.yaml
+  # The console collaboration roles (ADR-0220 §1): bound per namespace with a RoleBinding by the operator.
+  - factory_viewer_role.yaml
+  - factory_operator_role.yaml
 

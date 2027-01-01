@@ -301,7 +301,7 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		if err := r.recordArtifacts(ctx, &run, result.Artifacts); err != nil {
 			var rejected *artifactRejectedError
 			if errors.As(err, &rejected) {
-				return r.fail(ctx, &run, "ArtifactRejected", err)
+				return r.failClass(ctx, &run, "ArtifactRejected", factoryv1alpha1.FailureClassAgent, err)
 			}
 			return ctrl.Result{}, err
 		}
@@ -321,6 +321,8 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			if len(missing) > 0 {
 				cond.Status, cond.Reason = metav1.ConditionFalse, MissingOutputReason
 				cond.Message = fmt.Sprintf("the run ended without recording its declared output(s): %s", strings.Join(missing, ", "))
+				// An incomplete run is an agent failure (ADR-0176 §3, ADR-0178 §1): the stage classifies it.
+				run.Status.FailureClass = factoryv1alpha1.FailureClassAgent
 			}
 			meta.SetStatusCondition(&run.Status.Conditions, cond)
 		}
@@ -331,12 +333,12 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		if msg == "" {
 			msg = "run failed"
 		}
-		reason := "RunFailed"
+		reason, class := "RunFailed", factoryv1alpha1.FailureClassAgent
 		if result.FailureClass == runtimepkg.FailureInfrastructure {
-			// The sandbox failed, not the agent's work (ADR-0178): the reason says so until C29 records the class.
-			reason = "InfrastructureFailure"
+			// The sandbox failed, not the agent's work (ADR-0178): the reason and class say so.
+			reason, class = "InfrastructureFailure", factoryv1alpha1.FailureClassInfrastructure
 		}
-		return r.fail(ctx, &run, reason, errors.New(msg))
+		return r.failClass(ctx, &run, reason, class, errors.New(msg))
 	}
 }
 
@@ -1215,10 +1217,17 @@ func (r *AgentRunReconciler) setPhase(ctx context.Context, run *factoryv1alpha1.
 	return ctrl.Result{}, nil
 }
 
+// fail records a factory/backend failure as an infrastructure-class stop (ADR-0178 §1).
 func (r *AgentRunReconciler) fail(ctx context.Context, run *factoryv1alpha1.AgentRun, reason string, err error) (ctrl.Result, error) {
+	return r.failClass(ctx, run, reason, factoryv1alpha1.FailureClassInfrastructure, err)
+}
+
+// failClass records a terminal failed run with its failure class beside the reason (ADR-0178 §1).
+func (r *AgentRunReconciler) failClass(ctx context.Context, run *factoryv1alpha1.AgentRun, reason, class string, err error) (ctrl.Result, error) {
 	logf.FromContext(ctx).Error(err, "reconcile failed", "agentrun", run.Name, "reason", reason)
 	r.revoke(run.Name)
 	run.Status.Phase = factoryv1alpha1.RunFailed
+	run.Status.FailureClass = class
 	run.Status.Message = err.Error()
 	meta.SetStatusCondition(&run.Status.Conditions, metav1.Condition{
 		Type:               "Ready",
