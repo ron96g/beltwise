@@ -129,8 +129,9 @@ export interface AppShellProps {
   onToggleLive?: () => void;
   /** The browsable kinds' counts, so each nav entry shows a live badge (ADR-0130 §2). */
   counts?: Record<string, number>;
-  /** The signed-in user (ADR-0220 §4); absent in the loopback unauthenticated mode. */
-  user?: { subject: string; email?: string; displayName?: string; groups?: string[] };
+  /** The signed-in user (ADR-0220 §4); absent in the loopback unauthenticated mode. groups are the raw IdP groups for
+   * display/audit; roles are the mapped internal roles that carry authority (ADR-0223). */
+  user?: { subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] };
 }
 
 /** UserMenu is the header's signed-in user and logout (ADR-0220 §4). Presentational; the logout posts to the console
@@ -321,7 +322,7 @@ export function ConnectedAppShell({ children, assistant }: { children: ReactNode
   const counts = useResourceKinds();
   const actionCount = useActionCount();
   const live = useLiveUpdates(pathname);
-  const [user, setUser] = useState<{ subject: string; email?: string; displayName?: string; groups?: string[] } | undefined>();
+  const [user, setUser] = useState<{ subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] } | undefined>();
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/me", { cache: "no-store" })
@@ -332,7 +333,7 @@ export function ConnectedAppShell({ children, assistant }: { children: ReactNode
         }
         return res.ok ? res.json() : null;
       })
-      .then((data: { mode?: string; user?: { subject: string; email?: string; displayName?: string; groups?: string[] } | null } | null) => {
+      .then((data: { mode?: string; user?: { subject: string; email?: string; displayName?: string; groups?: string[]; roles?: string[] } | null } | null) => {
         if (alive && data?.mode === "oidc" && data.user) setUser(data.user);
       })
       .catch(() => undefined);

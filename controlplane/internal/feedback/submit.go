@@ -154,7 +154,7 @@ func earliestStep(compiled *workflow.Compiled, stage string, drafts []factoryv1.
 
 // Submit marks the drafts submitted with one batch id and performs the plan; a failed action unmarks the batch. The
 // actor is the authenticated caller: the reject path (which decides a gate) enforces the gate's approver roles with
-// the actor's groups, exactly as the direct decide route does.
+// the actor's mapped internal roles, exactly as the direct decide route does (ADR-0223).
 func (s *Submitter) Submit(ctx context.Context, namespace, item string, actor auth.Principal) (*ui.FeedbackPlanSummary, error) {
 	by := ui.ConsolePrincipal
 	enforce := false
@@ -183,7 +183,7 @@ func (s *Submitter) Submit(ctx context.Context, namespace, item string, actor au
 		}
 		marked = append(marked, d)
 	}
-	if err := s.perform(ctx, namespace, p, by, actor.Groups, enforce); err != nil {
+	if err := s.perform(ctx, namespace, p, by, actor.Roles, enforce); err != nil {
 		s.unmark(ctx, marked)
 		return nil, err
 	}
@@ -194,10 +194,10 @@ func (s *Submitter) Submit(ctx context.Context, namespace, item string, actor au
 	return &p.summary, nil
 }
 
-func (s *Submitter) perform(ctx context.Context, namespace string, p *plan, by string, groups []string, enforce bool) error {
+func (s *Submitter) perform(ctx context.Context, namespace string, p *plan, by string, roles []string, enforce bool) error {
 	if p.summary.Action == "reject" {
 		return s.Decider.Decide(ctx, namespace, p.summary.Approval, ui.Decision{
-			Decision: "reject", Reason: rejectReason(p.drafts), By: by, Groups: groups, EnforceApprovers: enforce,
+			Decision: "reject", Reason: rejectReason(p.drafts), By: by, Roles: roles, EnforceApprovers: enforce,
 		})
 	}
 	_, err := s.Restarter.Restart(ctx, namespace, p.item.Name, p.summary.Stage, p.summary.Step)

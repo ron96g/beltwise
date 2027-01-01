@@ -598,11 +598,15 @@ func main() {
 	restarter := &restart.Requester{Client: mgr.GetClient(), Lock: collabLock}
 	// The decide/answer routes' adapter (ADR-0135): writes only the human-written Approval/Clarification spec fields.
 	gates := &decide.Gates{Client: mgr.GetClient(), Lock: collabLock}
-	// The UI listener's identity: OIDC verification + SubjectAccessReview scoping (ADR-0220 §1).
+	// The UI listener's identity: OIDC verification + RoleMapping group→internal-role mapping + SubjectAccessReview
+	// scoping (ADR-0220 §1, ADR-0223). The mapper reads RoleMapping CRs uncached from the API server so grants and
+	// revocations take effect on the next request without a restart.
 	var uiAuthenticator auth.Authenticator
 	var uiAuthorizer auth.Authorizer
 	if authOIDC {
-		uiAuthenticator = auth.NewOIDC(oidcIssuer, oidcClientID)
+		oidc := auth.NewOIDC(oidcIssuer, oidcClientID)
+		roleMapper := &auth.K8sRoleMapper{Client: mgr.GetAPIReader(), Namespace: namespace}
+		uiAuthenticator = &auth.MappingAuthenticator{Inner: oidc, Mapper: roleMapper}
 		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
 		if err != nil {
 			setupLog.Error(err, "Failed to build the authorization client")

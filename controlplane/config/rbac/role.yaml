@@ -87,6 +87,7 @@ rules:
   - artifacttypes
   - modelproviders
   - repositories
+  - rolemappings
   - sandboxprofiles
   - skills
   - sources

@@ -22,6 +22,7 @@ resources:
   - bases/factory.ai-dlc.io_feedbacks.yaml
   - bases/factory.ai-dlc.io_explanations.yaml
   - bases/factory.ai-dlc.io_discussions.yaml
+  - bases/factory.ai-dlc.io_rolemappings.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

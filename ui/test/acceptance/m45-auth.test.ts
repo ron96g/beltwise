@@ -233,11 +233,29 @@ test("AC-M45-1: the console auth routes sign in via OIDC with CSRF-bound state a
     const forged = await callbackRoute.GET(new Request("http://console.test/api/auth/callback?code=x&state=forged", { headers: { cookie: `sf_oidc_pending=${state3}` } }));
     assert.equal(new URL(forged.headers.get("location") ?? "").pathname, "/login");
 
-    const me = await meRoute.GET(new Request("http://console.test/api/auth/me", { headers: { cookie: `sf_session=${sessionId}` } }));
-    assert.equal(me.status, 200);
-    const meBody = (await me.json()) as { mode: string; user: { email?: string } };
-    assert.equal(meBody.mode, "oidc");
-    assert.equal(meBody.user.email, "alice@example.com");
+    // AC-M45-12: /api/auth/me exposes the control plane's mapped internal roles beside the raw IdP groups (ADR-0223).
+    const control = createServer((req: IncomingMessage, res: ServerResponse) => {
+      void readBody(req).then(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ issuer: "https://idp", subject: "alice", groups: ["sso-tech-leads"], roles: ["tech-lead"] }));
+      });
+    });
+    await new Promise<void>((resolve) => control.listen(0, "127.0.0.1", resolve));
+    const controlPort = (control.address() as AddressInfo).port;
+    const prevUI = process.env.FACTORY_UI_API;
+    process.env.FACTORY_UI_API = `http://127.0.0.1:${controlPort}`;
+    try {
+      const me = await meRoute.GET(new Request("http://console.test/api/auth/me", { headers: { cookie: `sf_session=${sessionId}` } }));
+      assert.equal(me.status, 200);
+      const meBody = (await me.json()) as { mode: string; user: { email?: string; groups?: string[]; roles?: string[] } };
+      assert.equal(meBody.mode, "oidc");
+      assert.equal(meBody.user.email, "alice@example.com");
+      assert.deepEqual(meBody.user.groups, ["sso-tech-leads"]);
+      assert.deepEqual(meBody.user.roles, ["tech-lead"]);
+    } finally {
+      process.env.FACTORY_UI_API = prevUI;
+      control.close();
+    }
     const anonMe = await meRoute.GET(new Request("http://console.test/api/auth/me"));
     assert.equal(anonMe.status, 401);
 

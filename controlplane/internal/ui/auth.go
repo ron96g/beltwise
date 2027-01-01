@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -123,6 +124,12 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 	}
 	p, err := h.Authenticator.Authenticate(r.Context(), token)
 	if err != nil {
+		// A mapping failure fails closed (never falling back to raw IdP groups, ADR-0223): the caller is refused with
+		// the server-side reason rather than a misleading unauthenticated response.
+		if errors.Is(err, auth.ErrRoleMapping) {
+			internalError(w, r, err)
+			return r, false
+		}
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return r, false
 	}

@@ -14,7 +14,7 @@ import type { Explainer } from "../../../lib/explain/port";
 import { createChatSession, uiApiBase } from "../../../lib/chat-session";
 import { buildChatModel, chatModelConfig } from "../../../lib/model";
 import { contextNote, sanitizePageContext, withPageViewer, type PageContext } from "../../../lib/rivet/context";
-import { currentSession } from "../../../lib/server/auth";
+import { currentSession, mappedPrincipal } from "../../../lib/server/auth";
 import { readTools, runReadTool } from "../../../lib/rivet/read-tools";
 import { anchorNotes, type ProposedNote } from "../../../lib/rivet/feedback";
 import type { ItemDetail } from "../../../lib/api";
@@ -60,9 +60,15 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  // The signed-in identity comes from the server-side session, never from the client page context (ADR-0222).
-  const sessionPrincipal = (await currentSession())?.principal;
-  const ctx = withPageViewer(sanitizePageContext(body.pageContext), sessionPrincipal);
+  // The signed-in identity comes from the server-side session, never from the client page context (ADR-0222); the
+  // control plane supplies the mapped internal roles (ADR-0223) — raw IdP groups are shown for display only.
+  const consoleSession = await currentSession();
+  const sessionPrincipal = consoleSession?.principal;
+  const mapped = consoleSession ? await mappedPrincipal(consoleSession.idToken) : undefined;
+  const viewer = sessionPrincipal
+    ? { ...sessionPrincipal, groups: mapped?.groups ?? sessionPrincipal.groups, roles: mapped?.roles ?? [] }
+    : undefined;
+  const ctx = withPageViewer(sanitizePageContext(body.pageContext), viewer);
 
   // The client sends a stable per-session name, so the control plane reuses one scoped token across turns (rule 14).
   const chatName = req.headers.get("x-chat-session")?.slice(0, 64) ?? "";

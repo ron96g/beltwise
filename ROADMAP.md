@@ -46,8 +46,8 @@ flowchart LR
     seams (M31, M33–M35, M40);
   - the login page: a three.js orbital-sunrise intro and sign-in stub (M42), now a real OIDC sign-in (M45);
   - team collaboration: OIDC sign-in and `SubjectAccessReview`-scoped routes (T1), one accountable owner per item,
-    enforced role-based gate approvers, and namespace-wide collaborators (M45; peer feedback threads removed by
-    ADR-0221).
+    enforced role-based gate approvers, IdP groups mapped to internal roles through `RoleMapping` CRs (ADR-0223), and
+    namespace-wide collaborators (M45; peer feedback threads removed by ADR-0221).
 - **Factory correctness** — review findings inline, approved decisions kept, readiness checks that build and run only
   affected modules, retries with feedback, evidence and context inputs, the pull request loop, egress allowlist,
   shared caches, pod reaping, recovery classification and smallest-unit retries with a stall check, an item recovery
@@ -62,7 +62,8 @@ flowchart LR
   (MM1–MM4, P1, P2).
 - **Operations** — retrospectives that act, with registered metrics and version comparison (RT1).
 - **Collaboration** — OIDC sign-in and scoped RBAC (T1), one accountable owner per item, enforced role-based gate
-  approvers, and namespace-wide collaborators (M45, ADR-0220, amended by ADR-0221).
+  approvers, IdP-group-to-internal-role mapping via `RoleMapping` CRs, and namespace-wide collaborators (M45,
+  ADR-0220, amended by ADR-0221 and ADR-0223).
 
 ## Next
 

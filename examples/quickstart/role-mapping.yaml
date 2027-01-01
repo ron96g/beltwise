@@ -1,0 +1,22 @@
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: RoleMapping
+metadata:
+  name: example-idp
+spec:
+  # Replace with your IdP's exact OIDC issuer URL. IdP group names are mapped to the factory's internal roles here
+  # (ADR-0223); raw IdP groups never authorize anything and internal roles are what RoleBindings bind as Group
+  # subjects and what workflow gate approvers[].role matches.
+  issuer: https://idp.example.com/realms/factory
+  roles:
+    - name: viewer
+      groups:
+        - sso-viewers
+    - name: operator
+      groups:
+        - sso-operators
+    - name: tech-lead
+      groups:
+        - sso-tech-leads
+    - name: developer
+      groups:
+        - sso-developers

@@ -27,8 +27,9 @@ type SubjectAccessReviews interface {
 	Create(ctx context.Context, sar *authorizationv1.SubjectAccessReview, opts metav1.CreateOptions) (*authorizationv1.SubjectAccessReview, error)
 }
 
-// K8sAuthorizer answers access questions with a Kubernetes SubjectAccessReview for the principal (user + groups)
-// against the target namespace (ADR-0197 §4, ADR-0220 §1).
+// K8sAuthorizer answers access questions with a Kubernetes SubjectAccessReview for the principal (user + mapped
+// internal roles as the SAR groups) against the target namespace (ADR-0197 §4, ADR-0220 §1, ADR-0223). The raw IdP
+// groups are never sent: only internal roles authorize.
 type K8sAuthorizer struct {
 	Reviews SubjectAccessReviews
 	// Group is the resource API group the UI API serves; defaults to factory.ai-dlc.io.
@@ -44,7 +45,7 @@ func (a *K8sAuthorizer) Allowed(ctx context.Context, req Request) (bool, error) 
 	sar := &authorizationv1.SubjectAccessReview{
 		Spec: authorizationv1.SubjectAccessReviewSpec{
 			User:   req.Principal.Subject,
-			Groups: req.Principal.Groups,
+			Groups: req.Principal.Roles,
 			ResourceAttributes: &authorizationv1.ResourceAttributes{
 				Namespace: req.Namespace,
 				Verb:      req.Verb,

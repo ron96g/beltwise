@@ -131,18 +131,19 @@ func TestAC_M45_1_OIDCAndLoopbackMode(t *testing.T) {
 // newM45RigFrom builds the rig reusing an existing fake issuer so the OIDC verification tests share one issuer.
 func newM45RigFrom(t *testing.T, issuer *fakeoidc.Issuer, c client.Client, scheme interface{}) *m45Rig {
 	t.Helper()
+	applyM45RoleMapping(t, c, issuer.URL())
 	reviews := newFakeReviews()
 	lock := &collab.Mutex{}
 	owners := &ownership.Store{Client: c, Lock: lock}
 	events := &m45EventStream{ch: make(chan ui.ChangeEvent, 8)}
-	oidc := auth.NewOIDC(issuer.URL(), m45ClientID)
+	authenticator := mappedAuthenticator(issuer.URL(), c)
 	h := &ui.Handler{
 		Client: c, Recorder: transcript.NewMemory(), Namespace: "default",
-		Authenticated: true, Authenticator: oidc,
+		Authenticated: true, Authenticator: authenticator,
 		Authorizer: &auth.K8sAuthorizer{Reviews: reviews},
 		Owners:     owners, Events: events, Heartbeat: 50 * 1e6,
 	}
-	return &m45Rig{c: c, issuer: issuer, oidc: oidc, reviews: reviews, handler: h, base: uiServer(t, h),
+	return &m45Rig{c: c, issuer: issuer, oidc: authenticator, reviews: reviews, handler: h, base: uiServer(t, h),
 		owners: owners, events: events, lock: lock}
 }
 
@@ -268,7 +269,7 @@ func TestAC_M45_3_ApproverRolesEnforced(t *testing.T) {
 		rig.reviews.grantOperator(u, "default")
 	}
 	// Bob owns the item but has no approver role; ownership grants no gate authority.
-	bob := rig.token(t, "bob", "bob@example.com", "developer")
+	bob := rig.token(t, "bob", "bob@example.com", "sso-developers")
 	var item factoryv1.WorkItem
 	_ = c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "item-g"}, &item)
 	item.Spec.Owner = &factoryv1.PrincipalSnapshot{Issuer: issuer.URL(), Subject: "bob", Email: "bob@example.com"}
@@ -282,7 +283,7 @@ func TestAC_M45_3_ApproverRolesEnforced(t *testing.T) {
 	if code, _ := rig.post(t, "/api/v1/approvals/"+a.Name+"/decision", carol, map[string]any{"decision": "approve"}); code != http.StatusForbidden {
 		t.Fatalf("a collaborator without the role decided: %d", code)
 	}
-	alice := rig.token(t, "alice", "alice@example.com", "tech-lead")
+	alice := rig.token(t, "alice", "alice@example.com", "sso-tech-leads")
 	if code, out := rig.post(t, "/api/v1/approvals/"+a.Name+"/decision", alice, map[string]any{"decision": "approve"}); code != http.StatusOK {
 		t.Fatalf("a collaborator with the role was refused: %d %s", code, out)
 	}

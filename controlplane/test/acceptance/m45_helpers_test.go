@@ -106,13 +106,48 @@ func (s *m45EventStream) Subscribe() (<-chan ui.ChangeEvent, func()) { return s.
 type m45Rig struct {
 	c       client.Client
 	issuer  *fakeoidc.Issuer
-	oidc    *auth.OIDC
+	oidc    auth.Authenticator
 	reviews *fakeReviews
 	handler *ui.Handler
 	base    string
 	owners  *ownership.Store
 	events  *m45EventStream
 	lock    *collab.Mutex
+}
+
+// m45RoleMapping is the default RoleMapping the M45 rigs apply for their fake issuer: IdP groups are distinct from the
+// internal roles they grant (ADR-0223), and no raw group name is an internal role.
+func m45RoleMapping(issuer string) *factoryv1.RoleMapping {
+	return &factoryv1.RoleMapping{
+		ObjectMeta: metav1.ObjectMeta{Name: "m45-role-mapping", Namespace: "default"},
+		Spec: factoryv1.RoleMappingSpec{
+			Issuer: issuer,
+			Roles: []factoryv1.RoleMappingEntry{
+				{Name: "viewer", Groups: []string{"sso-viewers"}},
+				{Name: "operator", Groups: []string{"sso-operators"}},
+				{Name: "developer", Groups: []string{"sso-developers"}},
+				{Name: "tech-lead", Groups: []string{"sso-tech-leads"}},
+			},
+		},
+	}
+}
+
+// applyM45RoleMapping creates the default RoleMapping for the fake issuer in the rig's client.
+func applyM45RoleMapping(t *testing.T, c client.Client, issuer string) *factoryv1.RoleMapping {
+	t.Helper()
+	m := m45RoleMapping(issuer)
+	if err := c.Create(context.Background(), m); err != nil {
+		t.Fatalf("apply RoleMapping: %v", err)
+	}
+	return m
+}
+
+// mappedAuthenticator wraps OIDC verification with the RoleMapping resolver reading the rig's client (ADR-0223).
+func mappedAuthenticator(issuerURL string, reader client.Reader) auth.Authenticator {
+	return &auth.MappingAuthenticator{
+		Inner:  auth.NewOIDC(issuerURL, m45ClientID),
+		Mapper: &auth.K8sRoleMapper{Client: reader, Namespace: "default"},
+	}
 }
 
 // newM45Rig builds an authenticated collaboration rig over objs (scheme: testScheme).
@@ -122,19 +157,20 @@ func newM45Rig(t *testing.T, objs ...client.Object) *m45Rig {
 	t.Cleanup(issuer.Close)
 	scheme := testScheme(t)
 	c := testClient(t, scheme, objs...)
+	applyM45RoleMapping(t, c, issuer.URL())
 	reviews := newFakeReviews()
 	lock := &collab.Mutex{}
 	owners := &ownership.Store{Client: c, Lock: lock}
 	events := &m45EventStream{ch: make(chan ui.ChangeEvent, 8)}
-	oidc := auth.NewOIDC(issuer.URL(), m45ClientID)
+	authenticator := mappedAuthenticator(issuer.URL(), c)
 	h := &ui.Handler{
 		Client: c, Recorder: transcript.NewMemory(), Namespace: "default",
-		Authenticated: true, Authenticator: oidc,
+		Authenticated: true, Authenticator: authenticator,
 		Authorizer: &auth.K8sAuthorizer{Reviews: reviews},
 		Owners:     owners, Events: events, Heartbeat: 50 * 1e6,
 	}
 	base := uiServer(t, h)
-	return &m45Rig{c: c, issuer: issuer, oidc: oidc, reviews: reviews, handler: h, base: base,
+	return &m45Rig{c: c, issuer: issuer, oidc: authenticator, reviews: reviews, handler: h, base: base,
 		owners: owners, events: events, lock: lock}
 }
 

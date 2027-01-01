@@ -114,6 +114,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The console's write routes (ADR-0123 §3, ADR-0130 §3) live on the UI listener only, behind the read-only console's
 	// seam: a human's inline note, and creating a WorkItem spec. They never move the item, approve, decide or publish
 	// (rule 8, SEC-15/16).
+	if path == "/api/v1/auth/me" {
+		routeMethod(w, r, http.MethodGet, h.me)
+		return
+	}
 	if r.Method == http.MethodPost && path == "/api/v1/workitems" {
 		h.createWorkItem(w, r)
 		return

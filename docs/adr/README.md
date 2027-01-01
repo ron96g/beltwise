@@ -62,6 +62,7 @@ This directory holds the factory's decisions, in `NNNN-kebab-title.md` form.
 - [ADR-0220](0220-team-collaboration-identity-owner-and-peer-feedback.md) — team collaboration: OIDC identity and scoped access (T1) and one accountable `spec.owner` with namespace-wide collaborators; its peer feedback threads were removed by ADR-0221; supersedes ADR-0056; M45.
 - [ADR-0221](0221-remove-peer-feedback-threads-keep-identity-and-owner.md) — remove `FeedbackThread` peer feedback threads and keep OIDC identity, one accountable owner and enforced gate approvers; amends ADR-0220 §3.
 - [ADR-0222](0222-rivet-knows-the-signed-in-user.md) — Rivet's page context carries the server-derived signed-in user (subject, email, display name, groups) in the system note and `get_page_context`; client-supplied viewer ignored, absent in loopback mode; amends ADR-0142 §2.
+- [ADR-0223](0223-oidc-groups-map-to-internal-roles.md) — OIDC IdP groups map to one vocabulary of internal roles through a namespaced `RoleMapping` definition CRD (issuer-matched, unioned, fail closed); internal roles are used as `SubjectAccessReview` groups and gate approver roles while raw groups stay for display/audit; loopback unchanged; amends ADR-0220 §1 and ADR-0197 §4; M45.
 
 ADRs are append-only. To change a decision, add a new ADR that supersedes the old one and set the old one's status to
 `Superseded by ADR-NNNN`. Update `AGENTS.md` (and the milestone table) in the same change.

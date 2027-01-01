@@ -149,7 +149,7 @@ except where `bwrap` is selected and the host-side helpers in the `bwrap` column
 
 ---
 
-## 4a. Console identity, ownership and scoped collaboration (ADR-0220, amended by ADR-0221)
+## 4a. Console identity, ownership and scoped collaboration (ADR-0220, amended by ADR-0221, ADR-0223)
 
 Team collaboration turns the console into an authenticated, namespace-scoped surface. What is enforced today:
 
@@ -159,13 +159,23 @@ Team collaboration turns the console into an authenticated, namespace-scoped sur
   with an `HttpOnly` pending cookie and the ID token must echo the per-login `nonce` (login CSRF and replay are
   refused); `next` only accepts a local single-slash path.
 - **Token verification on the UI listener:** JWKS (issuer, audience, expiry; RSA/EC/Ed25519; keys refreshed on a TTL,
-  JWKS size bounded) builds a `Principal {issuer, subject, email, groups}`. The runtime-facing listener is unchanged
-  (run-scoped tokens, never OIDC). Kubernetes `system:` subjects/groups are refused before authorization; no route is
-  authorized without an authorizer.
+  JWKS size bounded) builds a `Principal {issuer, subject, email, groups, roles}`. The runtime-facing listener is
+  unchanged (run-scoped tokens, never OIDC). Kubernetes `system:` subjects, raw groups and mapped roles are refused
+  before authorization; no route is authorized without an authorizer.
+- **IdP groups map to internal roles (ADR-0223):** the IdP owns its group names and the factory cannot control them,
+  so raw OIDC `groups` never authorize anything. Namespaced `RoleMapping` definition CRs (`spec.issuer` matching the
+  token issuer with trailing-slash normalization, `spec.roles [{name, groups}]`) map IdP groups to the factory's
+  **internal roles**; multiple objects are unioned, declarations with empty or `system:` names/groups are rejected by
+  the CRD (and ignored by the mapper), and the mapping is resolved from the API server per request (uncached) so
+  grants and revocations take effect without a restart. A mapping/list error **fails closed** — the request is refused
+  rather than falling back to the raw groups; an unmapped IdP group (even one named like an internal role) grants
+  nothing. `system:` mapped roles are refused before authorization.
 - **Every route and stream is scoped by `SubjectAccessReview`** against the target namespace for the principal's user
-  and groups, using the shipped `factory-viewer` / `factory-operator` ClusterRoles. Actors and timestamps are
-  server-attributed (`<issuer>#<subject>` in human-written audit fields; a client-supplied author/actor is ignored).
-  Cross-namespace reads/writes and SSE from another namespace are refused.
+  and **internal roles** (sent as the SAR groups), using the shipped `factory-viewer` / `factory-operator` ClusterRoles
+  bound by `RoleBinding`s whose subjects are `Group: <internal role>`. Raw IdP groups are kept only for display and
+  audit (`/api/auth/me`, Rivet's page context). Actors and timestamps are server-attributed (`<issuer>#<subject>` in
+  human-written audit fields; a client-supplied author/actor/role is ignored). Cross-namespace reads/writes and SSE
+  from another namespace are refused.
 - **Shipped roles:** a viewer reads the namespace's factory resources and uses Discussion/Rivet (create/update
   discussions and explanations); a viewer cannot write work items, decide a gate, claim ownership or confirm a
   discussion finding (that changes the posted review and needs operator work-items write). An operator adds the human
@@ -183,7 +193,8 @@ Team collaboration turns the console into an authenticated, namespace-scoped sur
   access nor approver roles. Ownership transfers serialize across processes with a per-item Kubernetes **Lease** and
   the current owner is re-read uncached at commit.
 - **Gate approvers and guards:** role-based gate approvers are enforced on the direct decide route and on the inline
-  feedback submit path.
+  feedback submit path, matching the gate's `approvers[].role` against the caller's **mapped internal roles** (never
+  raw IdP groups, ADR-0223).
 - **Explicit loopback unauthenticated mode:** `--ui-unauthenticated` is accepted only on a loopback bind address; it
   keeps the single-user console working without identity and **disables collaboration** (no owner assignment).
   The default install uses it inside the pod's loopback; configure `--oidc-issuer`/`--oidc-client-id` and the console's

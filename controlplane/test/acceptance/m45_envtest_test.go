@@ -354,6 +354,16 @@ func startM45Env(t *testing.T) *m45Env {
 		if err := c.Create(context.Background(), rb); err != nil {
 			t.Fatalf("bind %s: %v", user, err)
 		}
+		// The internal role is the Kubernetes RBAC group a SubjectAccessReview checks (ADR-0223): a mapped role
+		// authorizes routes; a raw IdP group name is never sent.
+		grb := &rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: "m45-group-" + user, Namespace: "default"},
+			Subjects:   []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: user}},
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
+		}
+		if err := c.Create(context.Background(), grb); err != nil {
+			t.Fatalf("bind group %s: %v", user, err)
+		}
 	}
 	if err := c.Create(context.Background(), &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "m45-manager"},
@@ -425,13 +435,17 @@ func startM45Env(t *testing.T) *m45Env {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("manager did not start within 20s")
 	}
-	// The UI listener with the real OIDC verifier and real SubjectAccessReview authorizer.
+	// The UI listener with the real OIDC verifier, the RoleMapping resolver (reading the API server directly) and the
+	// real SubjectAccessReview authorizer (ADR-0220 §1, ADR-0223).
 	issuer := fakeoidc.New(m45ClientID)
 	t.Cleanup(issuer.Close)
 	e.issuer = issuer
+	if err := c.Create(context.Background(), m45RoleMapping(issuer.URL())); err != nil {
+		t.Fatalf("apply RoleMapping: %v", err)
+	}
 	h := &ui.Handler{
 		Client: managerClient, Recorder: transcript.NewMemory(), Namespace: "default",
-		Authenticated: true, Authenticator: auth.NewOIDC(issuer.URL(), m45ClientID),
+		Authenticated: true, Authenticator: mappedAuthenticator(issuer.URL(), c),
 		Authorizer: &auth.K8sAuthorizer{Reviews: cs.AuthorizationV1().SubjectAccessReviews()},
 		Owners:     e.owners, Decider: e.gates, Answerer: e.gates,
 		Feedback: &feedback.Submitter{Client: managerClient, Decider: e.gates, Restarter: e.restart},
@@ -631,12 +645,12 @@ func TestAC_M45_9_DeploymentAndShippedRBAC(t *testing.T) {
 
 	// A manual item and the console's authorization with the REAL SubjectAccessReview.
 	var created ui.ItemSummary
-	if code, out := e.post("/api/v1/workitems", e.token("operator"), map[string]any{"title": "RBAC item", "workflowRef": "walk"}); code != 201 {
+	if code, out := e.post("/api/v1/workitems", e.token("operator", "sso-operators"), map[string]any{"title": "RBAC item", "workflowRef": "walk"}); code != 201 {
 		t.Fatalf("create item = %d: %s", code, out)
 	} else {
 		_ = json.Unmarshal(out, &created)
 	}
-	if code, _ := e.post("/api/v1/workitems/"+created.Name+"/owner", e.token("viewer"), map[string]any{"action": "claim"}); code != 403 {
+	if code, _ := e.post("/api/v1/workitems/"+created.Name+"/owner", e.token("viewer", "sso-viewers"), map[string]any{"action": "claim"}); code != 403 {
 		t.Fatalf("viewer owner claim = %d, want 403", code)
 	}
 	// A manual item defaults to its authenticated creator (operator); an unassigned (synced/existing) item is claimed.
@@ -650,7 +664,7 @@ func TestAC_M45_9_DeploymentAndShippedRBAC(t *testing.T) {
 	if err := e.client.Create(context.Background(), unassigned); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := e.post("/api/v1/workitems/rbac-unassigned/owner", e.token("operator"), map[string]any{"action": "claim"}); code != 200 {
+	if code, out := e.post("/api/v1/workitems/rbac-unassigned/owner", e.token("operator", "sso-operators"), map[string]any{"action": "claim"}); code != 200 {
 		t.Fatalf("operator claim = %d: %s, want 200", code, out)
 	}
 	// A direct API write by an operator role cannot forge owner/restart or a gate decision: the shipped admission
@@ -840,14 +854,14 @@ func TestAC_M45_9_DeploymentAndShippedRBAC(t *testing.T) {
 	}
 	// Confirming a discussion finding changes the posted review: a viewer is refused by SAR (403), while the operator
 	// passes SAR and reaches the handler (404: no such discussion).
-	if code, _ := e.post("/api/v1/discussions/x/proposals/p/confirm", e.token("viewer"), map[string]any{}); code != 403 {
+	if code, _ := e.post("/api/v1/discussions/x/proposals/p/confirm", e.token("viewer", "sso-viewers"), map[string]any{}); code != 403 {
 		t.Fatalf("viewer finding confirm = %d, want 403", code)
 	}
-	if code, _ := e.post("/api/v1/discussions/x/proposals/p/confirm", e.token("operator"), map[string]any{}); code == 403 {
+	if code, _ := e.post("/api/v1/discussions/x/proposals/p/confirm", e.token("operator", "sso-operators"), map[string]any{}); code == 403 {
 		t.Fatalf("operator finding confirm was refused by SAR")
 	}
 	// The resource browser authorizes `feedback` as the CRD resource `feedbacks` (a viewer has feedbacks get/list).
-	if code, out := e.get("/api/v1/resources/feedback", e.token("viewer")); code != 200 {
+	if code, out := e.get("/api/v1/resources/feedback", e.token("viewer", "sso-viewers")); code != 200 {
 		t.Fatalf("viewer resource browser feedback = %d: %s", code, out)
 	}
 	// A machine (system:) identity is refused before authorization.
@@ -884,9 +898,9 @@ func TestAC_M45_11_GuardsAndCollaborationHardening(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	op := e.token("operator")
-	dev := e.token("operator", "developer") // operator RBAC, but no tech-lead approver role
-	lead := e.token("operator", "tech-lead")
+	op := e.token("operator", "sso-operators")
+	dev := e.token("operator", "sso-operators", "sso-developers") // operator RBAC, but no tech-lead approver role
+	lead := e.token("operator", "sso-operators", "sso-tech-leads")
 	// Owner request idempotency: replay returns 200 and keeps the same owner.
 	if code, out := e.post("/api/v1/workitems/guard-item/owner", op, map[string]any{"action": "claim", "requestId": "claim-1"}); code != 200 {
 		t.Fatalf("claim = %d: %s", code, out)

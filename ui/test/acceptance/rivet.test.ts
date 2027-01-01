@@ -73,23 +73,36 @@ test("AC-M31-12: chat errors are explained", () => {
   assert.match(explainError({ statusCode: 403, responseBody: "token expired", message: "x" }), /403: token expired/);
 });
 
-// AC-M45-12: the page context carries the server-derived signed-in user (subject, email, display name, groups) in the
-// prompt note and from get_page_context; a client-supplied viewer is ignored; loopback mode has no viewer.
+// AC-M45-12: the page context carries the server-derived signed-in user (subject, email, display name, raw IdP groups
+// for display and mapped internal roles for gate-approver matching) in the prompt note and from get_page_context; a
+// client-supplied viewer is ignored; loopback mode has no viewer.
 test("AC-M45-12: page context and get_page_context carry the server-derived signed-in user", async () => {
   const raw = pageContextFromLocation("/items/pr-887", "?stage=review");
   assert.equal(raw.viewer, undefined);
   // A client cannot spoof the signed-in user through the untrusted page context.
-  assert.deepEqual(sanitizePageContext({ ...raw, viewer: { subject: "mallory", groups: ["admin"] } }), raw);
+  assert.deepEqual(sanitizePageContext({ ...raw, viewer: { subject: "mallory", roles: ["tech-lead"], groups: ["admin"] } }), raw);
 
-  const principal = { subject: "alice", email: "alice@example.com", displayName: "Alice", groups: ["tech-lead"] };
+  const principal = {
+    subject: "alice",
+    email: "alice@example.com",
+    displayName: "Alice",
+    groups: ["sso-tech-leads"],
+    roles: ["tech-lead"],
+  };
   const ctx = withPageViewer(raw, principal);
   assert.deepEqual(ctx.viewer, principal);
   const note = contextNote(ctx);
   assert.match(note, /signed-in user: Alice/);
   assert.match(note, /subject: alice/);
   assert.match(note, /email: alice@example\.com/);
-  assert.match(note, /groups: tech-lead/);
+  assert.match(note, /roles: tech-lead/);
+  assert.match(note, /groups: sso-tech-leads/);
+  assert.match(note, /their roles match a gate's approver roles/);
   assert.match(note, /authority is still enforced server-side/);
+  // A viewer with no mapped roles says so; the raw groups never stand in for roles.
+  const noRoles = contextNote(withPageViewer(raw, { subject: "bob", groups: ["sso-tech-leads"], roles: [] }));
+  assert.match(noRoles, /roles: none/);
+  assert.match(noRoles, /groups: sso-tech-leads/);
 
   const tools = chatTools(ctx);
   const page = await (tools.get_page_context as unknown as { execute: (i: unknown, o: unknown) => Promise<unknown> }).execute(

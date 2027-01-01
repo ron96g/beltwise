@@ -26,9 +26,9 @@ type Decision struct {
 	CheckedCriteria []string
 	// By is the deciding principal (the authenticated principal; never a client-supplied name).
 	By string
-	// Groups are the principal's groups/roles, checked against the gate's approver roles when EnforceApprovers is set
-	// (ADR-0220 §1: a collaborator without the approver role cannot decide a gate).
-	Groups []string
+	// Roles are the principal's mapped internal roles, checked against the gate's approver roles when EnforceApprovers
+	// is set (ADR-0220 §1, ADR-0223: a collaborator without the approver role cannot decide a gate).
+	Roles []string
 	// EnforceApprovers is set by the authenticated UI listener: role-based gate approvers are enforced.
 	EnforceApprovers bool
 }
@@ -90,8 +90,8 @@ func (h *Handler) principal(r *http.Request) string {
 	return p
 }
 
-// principalGroups returns the authenticated principal's groups (roles) when authenticated.
-func (h *Handler) principalGroups(r *http.Request) []string {
+// principalRoles returns the authenticated principal's mapped internal roles when authenticated (ADR-0223).
+func (h *Handler) principalRoles(r *http.Request) []string {
 	if !h.authenticated() || r == nil {
 		return nil
 	}
@@ -99,7 +99,7 @@ func (h *Handler) principalGroups(r *http.Request) []string {
 	if !ok {
 		return nil
 	}
-	return p.Groups
+	return p.Roles
 }
 
 // ViaHeader marks a write the assistant prepared and the human confirmed (ADR-0142 §4).
@@ -133,7 +133,7 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	d := Decision{Decision: body.Decision, Reason: strings.TrimSpace(body.Reason), CheckedCriteria: body.Criteria,
-		By: h.principal(r), Groups: h.principalGroups(r), EnforceApprovers: h.authenticated()}
+		By: h.principal(r), Roles: h.principalRoles(r), EnforceApprovers: h.authenticated()}
 	switch d.Decision {
 	case "approve":
 	case "reject":

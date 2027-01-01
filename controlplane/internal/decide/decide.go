@@ -53,20 +53,20 @@ func (g *Gates) Decide(ctx context.Context, namespace, name string, d ui.Decisio
 			return fmt.Errorf("criterion %q is not one of the gate's criteria: %w", c, ui.ErrInvalid)
 		}
 	}
-	// Role-based gate approvers are enforced (ADR-0220 §1): a collaborator whose groups do not include one of the
-	// gate's approver roles cannot decide, and ownership alone grants no gate authority.
+	// Role-based gate approvers are enforced (ADR-0220 §1, ADR-0223): a collaborator whose mapped internal roles do
+	// not include one of the gate's approver roles cannot decide, and ownership alone grants no gate authority.
 	if d.EnforceApprovers && len(a.Spec.Approvers) > 0 {
 		allowed := false
 		for _, role := range a.Spec.Approvers {
-			for _, g := range d.Groups {
-				if strings.EqualFold(g, role) {
+			for _, r := range d.Roles {
+				if strings.EqualFold(r, role) {
 					allowed = true
 				}
 			}
 		}
 		if !allowed {
 			return fmt.Errorf("your roles %v do not include an approver role of gate %q (%v): %w",
-				d.Groups, a.Spec.Stage, a.Spec.Approvers, ui.ErrForbidden)
+				d.Roles, a.Spec.Stage, a.Spec.Approvers, ui.ErrForbidden)
 		}
 	}
 	a.Spec.Decision = d.Decision

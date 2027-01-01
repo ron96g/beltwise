@@ -29,6 +29,7 @@ func TestIsHumanPrincipal(t *testing.T) {
 	for _, bad := range []Principal{
 		{Issuer: "https://idp", Subject: "system:serviceaccount:x:y"},
 		{Issuer: "https://idp", Subject: "alice", Groups: []string{"system:masters"}},
+		{Issuer: "https://idp", Subject: "alice", Roles: []string{"system:masters"}},
 		{Issuer: "", Subject: "alice"},
 		{Issuer: "https://idp", Subject: ""},
 	} {

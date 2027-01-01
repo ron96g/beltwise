@@ -98,7 +98,9 @@ Part A covers the AI-DLC method itself. Part B covers the terms *this factory* a
 | **User** | A person authenticated through the OIDC IdP. Has role tags and squad memberships (ADR-0009, M7). |
 | **Role** | A configurable tag (e.g. `ProductOwner`, `Engineer`) that grants permissions and matches `gate.approvers[].role`. |
 | **Squad** | A team. Users belong to one or more squads, and work items are visible and editable only within them. |
-| **Principal** | The authenticated caller built from OIDC claims (`subject`, `email`, `groups`) that every API entry point binds to (ADR-0197 §4, ADR-0220). |
+| **Principal** | The authenticated caller built from OIDC claims (`subject`, `email`, raw IdP `groups`) plus the mapped internal `roles` that every API entry point binds to (ADR-0197 §4, ADR-0220, ADR-0223). Raw `groups` are display/audit only; `roles` carry all authority. |
+| **Internal role** (ADR-0223) | A role from the factory's one role vocabulary: the Kubernetes `Group:` string a `SubjectAccessReview` checks (bound by a `RoleBinding` to the shipped ClusterRoles) and the value a workflow gate's `approvers[].role` matches. Mapped from IdP groups; never the raw IdP group name. |
+| **RoleMapping** (ADR-0223) | A namespaced definition CRD (`factory.ai-dlc.io/v1alpha1`, plural `rolemappings`) mapping an OIDC `issuer`'s IdP group names to internal roles (`roles: [{name, groups}]`). Multiple objects in a namespace are unioned; only issuer-matched entries apply; `system:` declarations are rejected; resolved from the API server, fail closed, no controller/status. |
 | **WorkItem owner** (M45, ADR-0220) | The single accountable human recorded as `spec.owner` (typed principal snapshot) who claims/transfers and is accountable for the item. Ownership grants neither namespace access nor gate-approver roles. |
 | **Collaborator** (M45, ADR-0220, amended by ADR-0221) | Any authenticated user with access to the item's namespace (via RBAC): may read phases, artifacts, evidence, runs and transcripts, and use Discussion/Rivet as themselves; a collaborator with a gate's approver role may decide it. There is no per-item collaborator list and no human-to-human thread kind. |
 | **AgentRun** | One execution of an agent for a step (Job pattern). It has a transcript and provenance. |
@@ -637,11 +639,11 @@ flowchart LR
 | **Run image** | The image an agent run's runner container uses on the kubernetes backend: the resolved SandboxProfile's `image` (a toolchain image, ADR-0204), else `--runner-image`; recorded in `AgentRun.status.image`. |
 | **Cache run access** | `SandboxProfile.spec.caches[].runAccess`: `readOnly` (default — the profile's shared cache claim mounted read-only in runs) or `scratch` (a fresh writable per-pod directory, e.g. a build cache). Checks always write the cache. |
 
-## Team collaboration (ADR-0220, amended by ADR-0221, M45)
+## Team collaboration (ADR-0220, amended by ADR-0221, ADR-0223, M45)
 
 | Term | Meaning |
 |---|---|
-| **Console principal** | The signed-in OIDC user (`Principal {subject, email, groups}`) the console server attaches to every read, write, stream, Rivet and Discussion call; actor identity and timestamps are server-attributed (ADR-0220 §1). |
+| **Console principal** | The signed-in OIDC user (`Principal {subject, email, groups, roles}`) the console server attaches to every read, write, stream, Rivet and Discussion call; actor identity and timestamps are server-attributed (ADR-0220 §1). `groups` are the raw IdP groups for display/audit only; `roles` are the mapped internal roles that authorize (ADR-0223). |
 | **Loopback unauthenticated mode** | An explicit dev-only mode that serves the console without identity; collaboration is disabled in it (no owner assignment). |
 | **Owner claim / transfer** | Authorized, optimistic-locked, audited assignment of `WorkItem.spec.owner`; manual items default to their creator, synced items stay unassigned until claimed; never inferred from a source username or agent, never a Kubernetes `ownerReference`. |
 | **Collaboration lease** | A per-item Kubernetes `Lease` (`sf-collab-<hash>`) that the ownership store takes to serialize owner transfers across processes; gate decisions share the in-process mutex and use optimistic locking (`resourceVersion`), not the Lease. |

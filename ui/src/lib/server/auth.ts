@@ -31,3 +31,24 @@ export async function currentSession() {
     return undefined;
   }
 }
+
+/** mappedPrincipal asks the control plane for the verified caller's raw IdP groups and mapped internal roles
+ * (ADR-0223). It fails closed: an unreachable UI API yields no roles, never the raw token groups as authority. */
+export async function mappedPrincipal(idToken?: string): Promise<{ groups?: string[]; roles?: string[] } | undefined> {
+  try {
+    const headers = idToken ? { authorization: `Bearer ${idToken}` } : await serverAuthHeaders();
+    if (!headers.authorization) return undefined;
+    const base = process.env.FACTORY_UI_API ?? "http://127.0.0.1:8083";
+    const res = await fetch(`${base}/api/v1/auth/me`, {
+      cache: "no-store",
+      headers,
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { groups?: unknown; roles?: unknown };
+    const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
+    return { groups: strings(data.groups), roles: strings(data.roles) };
+  } catch {
+    return undefined;
+  }
+}

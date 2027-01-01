@@ -6693,9 +6693,25 @@ criteria:
   - id: AC-M45-12
     milestone: M45
     statement: >-
-      Rivet's page context and `get_page_context` include the signed-in user (subject, email, display name, groups)
-      derived server-side from the verified console session and used in the prompt note; a client-supplied viewer is
+      Rivet's page context and `get_page_context` include the signed-in user (subject, email, display name, raw IdP
+      groups for display and mapped internal roles for gate-approver matching) derived server-side from the verified
+      console session and the control plane's RoleMapping and used in the prompt note; a client-supplied viewer is
       ignored and loopback unauthenticated mode has no viewer.
     status: verified
     tests:
       - ui/test/acceptance/rivet.test.ts
+      - ui/test/acceptance/m45-auth.test.ts
+
+  - id: AC-M45-13
+    milestone: M45
+    statement: >-
+      OIDC raw IdP groups are mapped to internal roles through namespaced `RoleMapping` definition CRs resolved from
+      the API server (issuer-matched with trailing-slash normalization, multiple objects unioned, deterministic order);
+      only the mapped internal roles authorize `SubjectAccessReview` and gate approver checks, so an unmapped IdP group
+      grants no authority and a raw group named like an internal role grants nothing; mapping changes take effect from
+      the API server without a restart; a client cannot supply roles; `system:` role or group declarations and
+      principals are refused; loopback unauthenticated mode keeps working with no identity or roles.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_role_mapping_test.go
+      - controlplane/internal/auth/rolemapper_test.go
