@@ -56,11 +56,14 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/agent"
 	"github.com/ron96g/beltwise/controlplane/internal/approvalpolicy"
 	"github.com/ron96g/beltwise/controlplane/internal/artifacttype"
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
 	"github.com/ron96g/beltwise/controlplane/internal/backend"
 	"github.com/ron96g/beltwise/controlplane/internal/backendreg"
 	"github.com/ron96g/beltwise/controlplane/internal/changefeed"
 	"github.com/ron96g/beltwise/controlplane/internal/checks"
+	"github.com/ron96g/beltwise/controlplane/internal/collab"
 	"github.com/ron96g/beltwise/controlplane/internal/controller"
+	"github.com/ron96g/beltwise/controlplane/internal/dataplane"
 	"github.com/ron96g/beltwise/controlplane/internal/dataroot"
 	"github.com/ron96g/beltwise/controlplane/internal/decide"
 	"github.com/ron96g/beltwise/controlplane/internal/diagram"
@@ -77,12 +80,14 @@ import (
 	"github.com/ron96g/beltwise/controlplane/internal/modelprovider"
 	"github.com/ron96g/beltwise/controlplane/internal/modelselect"
 	"github.com/ron96g/beltwise/controlplane/internal/outbox"
+	"github.com/ron96g/beltwise/controlplane/internal/ownership"
 	"github.com/ron96g/beltwise/controlplane/internal/planvalidate"
 	"github.com/ron96g/beltwise/controlplane/internal/prfeedback"
 	"github.com/ron96g/beltwise/controlplane/internal/proxy"
 	"github.com/ron96g/beltwise/controlplane/internal/publish"
 	"github.com/ron96g/beltwise/controlplane/internal/repository"
 	"github.com/ron96g/beltwise/controlplane/internal/restart"
+	"github.com/ron96g/beltwise/controlplane/internal/retry"
 	"github.com/ron96g/beltwise/controlplane/internal/reviewfollowup"
 	runtimepkg "github.com/ron96g/beltwise/controlplane/internal/runtime"
 	"github.com/ron96g/beltwise/controlplane/internal/sandboxprofile"
@@ -156,6 +161,8 @@ func main() {
 	var mermaidTimeout time.Duration
 	var discussionIdle time.Duration
 	var maxDiscussions int
+	var oidcIssuer, oidcClientID string
+	var uiUnauthenticated bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -166,6 +173,12 @@ func main() {
 		"The address the read-only UI API binds to (ADR-0105); loopback by default because it is unauthenticated in the MVP (SEC-15/16). Separate from the runtime-facing services listener.")
 	flag.StringVar(&chatProxyBaseURL, "chat-proxy-base-url", envOr("FACTORY_CHAT_PROXY_BASE_URL", "http://127.0.0.1:8082"),
 		"The model proxy's base URL as the in-site chat route reaches it (ADR-0107 §2).")
+	flag.StringVar(&oidcIssuer, "oidc-issuer", envOr("FACTORY_OIDC_ISSUER", ""),
+		"OIDC issuer URL the UI listener verifies tokens from (ADR-0220 §1). When set, every UI route is authenticated and scoped by SubjectAccessReview.")
+	flag.StringVar(&oidcClientID, "oidc-client-id", envOr("FACTORY_OIDC_CLIENT_ID", ""),
+		"OIDC client id (the token audience) the UI listener requires (ADR-0220 §1).")
+	flag.BoolVar(&uiUnauthenticated, "ui-unauthenticated", os.Getenv("FACTORY_UI_UNAUTHENTICATED") == "true",
+		"Explicit loopback-only unauthenticated UI mode (single user): keeps the console working without identity but disables collaboration (ADR-0220 §1). Refused when --ui-bind-address is not loopback.")
 	flag.StringVar(&dataRoot, "data-root", envOr("FACTORY_DATA_ROOT", dataroot.DefaultRoot),
 		"The factory's data root (ADR-0174): mirrors/, workspaces/, sessions/, cache/, transcripts.db and the services socket live under it; the per-path flags override.")
 	flag.StringVar(&ingestRoot, "ingest-root", "",
@@ -293,6 +306,25 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
+	// The UI listener's identity mode (ADR-0220 §1): OIDC when an issuer is configured, else the explicit
+	// loopback-only unauthenticated mode. There is no silent anonymous mode on a non-loopback listener.
+	authOIDC := oidcIssuer != ""
+	switch {
+	case authOIDC && oidcClientID == "":
+		setupLog.Error(errors.New("--oidc-issuer needs --oidc-client-id (the token audience)"), "Invalid OIDC configuration")
+		os.Exit(1)
+	case authOIDC:
+	case uiUnauthenticated:
+		if !loopbackAddress(uiAddr) {
+			setupLog.Error(errors.New("--ui-unauthenticated is loopback-only; bind the UI to 127.0.0.1/::1 or configure OIDC"), "Refusing unauthenticated UI API", "address", uiAddr)
+			os.Exit(1)
+		}
+		setupLog.Info("UI API runs in the explicit loopback-only unauthenticated mode; collaboration is disabled (ADR-0220 §1)")
+	default:
+		setupLog.Error(errors.New("the UI API needs OIDC (--oidc-issuer/--oidc-client-id) or the explicit loopback-only --ui-unauthenticated mode"), "No UI authentication configured")
+		os.Exit(1)
+	}
+
 	state := dataroot.Resolve(dataRoot, dataroot.Overrides{Mirrors: ingestRoot, Workspaces: workspacesRoot,
 		Sessions: sessionsRoot, Cache: cacheRoot, TranscriptDB: transcriptDB, Socket: servicesSocket})
 	// Only the bwrap sandbox reaches the services over the socket (ADR-0174 refinement); an explicit flag always opens it.
@@ -309,6 +341,17 @@ func main() {
 		"sessions", state.Sessions, "cache", state.Cache, "transcriptDB", state.TranscriptDB, "socket", state.Socket)
 	ingestRoot, workspacesRoot, sessionsRoot = state.Mirrors, state.Workspaces, state.Sessions
 	cacheRoot, transcriptDB, servicesSocket = state.Cache, state.TranscriptDB, state.Socket
+	// Pin the local data plane into the data root at startup (ADR-0178 §5): editing the working tree afterwards never
+	// changes the code a run executes. The kubernetes backend already runs the pinned runner image.
+	if backendName == "bwrap" && runnerPath != "" {
+		pinned, err := dataplane.Pin(runnerPath, state.Root)
+		if err != nil {
+			setupLog.Error(err, "The data plane could not be pinned")
+			os.Exit(1)
+		}
+		setupLog.Info("Pinned the data plane", "source", runnerPath, "pinned", pinned)
+		runnerPath = pinned
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -545,10 +588,28 @@ func main() {
 		setupLog.Error(err, "Failed to add the change feed")
 		os.Exit(1)
 	}
-	// The decide/answer routes' adapter (ADR-0135): writes only the human-written Approval/Clarification spec fields.
-	gates := &decide.Gates{Client: mgr.GetClient()}
 	syncer := &source.Syncer{Client: mgr.GetClient(), Sources: sourceResolver, Connectors: connectors, Namespace: namespace}
-	restarter := &restart.Requester{Client: mgr.GetClient()}
+	// Collaboration (ADR-0220 §2, amended by ADR-0221): one process-wide lock serializes owner transfers and gate
+	// decisions; the ownership store additionally takes a per-item Lease to serialize owner transfers across processes
+	// (gate decisions use the mutex and optimistic locking).
+	collabLock := &collab.Mutex{}
+	leases := &collab.LeaseLocker{Client: mgr.GetClient()}
+	ownerStore := &ownership.Store{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Events: mgr.GetEventRecorderFor("ownership"), Lock: collabLock, Leases: leases}
+	restarter := &restart.Requester{Client: mgr.GetClient(), Lock: collabLock}
+	// The decide/answer routes' adapter (ADR-0135): writes only the human-written Approval/Clarification spec fields.
+	gates := &decide.Gates{Client: mgr.GetClient(), Lock: collabLock}
+	// The UI listener's identity: OIDC verification + SubjectAccessReview scoping (ADR-0220 §1).
+	var uiAuthenticator auth.Authenticator
+	var uiAuthorizer auth.Authorizer
+	if authOIDC {
+		uiAuthenticator = auth.NewOIDC(oidcIssuer, oidcClientID)
+		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+		if err != nil {
+			setupLog.Error(err, "Failed to build the authorization client")
+			os.Exit(1)
+		}
+		uiAuthorizer = &auth.K8sAuthorizer{Reviews: cs.AuthorizationV1().SubjectAccessReviews()}
+	}
 	provider, err := providerRegistry(bwrapRunConfig{sessionsRoot: sessionsRoot, runner: runnerPath, node: nodePath,
 		socket: servicesSocket, cacheRoot: cacheRoot}, kube.with(mgr.GetConfig(), mgr.GetScheme(), runFiles, issuer)).Build(dataPlaneName(backendName))
 	if err != nil {
@@ -584,9 +645,11 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "discussion")
 		os.Exit(1)
 	}
+	rebaser := &restart.Rebaser{Client: mgr.GetClient(), Refresher: source.RebaseRefresher{Syncer: syncer}, Lock: collabLock}
 	go serveUI(setupLog, uiAddr, &ui.Handler{
 		StaleAfter: staleAfter,
 		Restart:    restarter,
+		Retry:      &retry.Requester{Client: mgr.GetClient()},
 		Feedback: &feedback.Submitter{Client: mgr.GetClient(), Decider: gates, Restarter: restarter,
 			Events: mgr.GetEventRecorderFor("feedback")},
 		Decider:          gates,
@@ -603,9 +666,13 @@ func main() {
 		Sync:             syncer,
 		Agents:           &agent.K8sResolver{Client: mgr.GetClient(), Namespace: namespace},
 		Refresher:        source.UIRefresher{Syncer: syncer},
-		Rebaser:          &restart.Rebaser{Client: mgr.GetClient()},
+		Rebaser:          rebaser,
 		Discussions:      discussionService,
 		Findings:         &findings.Amender{Client: mgr.GetClient(), Types: artifactTypes, Registry: findings.Default()},
+		Authenticated:    authOIDC,
+		Authenticator:    uiAuthenticator,
+		Authorizer:       uiAuthorizer,
+		Owners:           ownerStore,
 	})
 
 	// Checks run from the factory-owned mirror through the same backend switch as the data plane (rule 18: checks run
@@ -687,6 +754,7 @@ func main() {
 		Repositories: &repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace},
 		Events:       mgr.GetEventRecorderFor("workitem"),
 		CheckLogs:    recorder,
+		APIReader:    mgr.GetAPIReader(),
 		Watchers:     watchers,
 		// Fan-out steps (ADR-0170): the branch-source registry and the global cap on running branches.
 		BranchSources:         fanout.Default(),
@@ -701,7 +769,7 @@ func main() {
 	if err := (&controller.AutoRebaseReconciler{
 		Client:       mgr.GetClient(),
 		Repositories: &repository.K8sResolver{Client: mgr.GetClient(), Namespace: namespace},
-		Rebaser:      &restart.Rebaser{Client: mgr.GetClient()},
+		Rebaser:      rebaser,
 		Events:       mgr.GetEventRecorderFor("workitem-autorebase"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "workitem-autorebase")
@@ -717,6 +785,7 @@ func main() {
 			Facts:    &controller.ApprovalFacts{Client: mgr.GetClient(), Changes: mirrors},
 		},
 		Events: mgr.GetEventRecorderFor("approval"),
+		Lock:   collabLock,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "approval")
 		os.Exit(1)
@@ -778,6 +847,8 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "feedback")
 		os.Exit(1)
 	}
+	// No controller-runtime webhook server is registered, so the manager starts without webhook certificates or
+	// manifests; the guarded human-written fields are enforced by shipped ValidatingAdmissionPolicies instead.
 	// +kubebuilder:scaffold:builder
 
 	// The source poller is off by default (--sync-interval 0), so dev and tests never make network calls (ADR-0104 §6).
@@ -849,6 +920,20 @@ func serveRuntime(log logr.Logger, cfg services.RuntimeListener, mux *http.Serve
 	if err := srv.Serve(listener); err != nil {
 		log.Error(err, "runtime listener stopped", "address", cfg.Addr)
 	}
+}
+
+// loopbackAddress reports whether a bind address is loopback-only (127.0.0.1, ::1 or localhost): the explicit
+// unauthenticated UI mode is allowed only there (ADR-0220 §1).
+func loopbackAddress(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // serveUI runs the read-only UI API on its own listener (ADR-0105 §1).

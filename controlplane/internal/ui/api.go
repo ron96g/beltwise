@@ -25,6 +25,7 @@ import (
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
 	"github.com/ron96g/beltwise/controlplane/internal/agent"
 	"github.com/ron96g/beltwise/controlplane/internal/artifacttype"
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
 	"github.com/ron96g/beltwise/controlplane/internal/decisions"
 	"github.com/ron96g/beltwise/controlplane/internal/export"
 	"github.com/ron96g/beltwise/controlplane/internal/tokens"
@@ -61,6 +62,8 @@ type Handler struct {
 	Sync SyncTrigger
 	// Restart writes a work item's restart request (ADR-0133). Optional; when nil the restart route is 503.
 	Restart Restarter
+	// Retry writes a work item's retry request for one Unit or one failed step (ADR-0178 §2). Optional; nil → 503.
+	Retry Retrier
 	// Events streams change notices for live updates (ADR-0133 §4). Optional; when nil the events route is 503.
 	Events EventStream
 	// DataPlane is the data-plane backend name (`fake`/`bwrap`) the console shows (ADR-0133 §7); empty reads "unknown".
@@ -88,12 +91,25 @@ type Handler struct {
 	Discussions DiscussionSessions
 	// Findings appends a confirmed proposal to the item's live review report (ADR-0191 §5). Optional; nil → 503.
 	Findings FindingAmender
+	// Authenticated binds requests to an OIDC Principal and enables collaboration (ADR-0220 §1). When nil the handler
+	// runs in the explicit loopback-only unauthenticated mode and collaboration is disabled.
+	Authenticated bool
+	// Authenticator verifies a bearer token into a Principal. Required when Authenticated.
+	Authenticator auth.Authenticator
+	// Authorizer scopes every route and stream to the principal by SubjectAccessReview. Required when Authenticated.
+	Authorizer auth.Authorizer
+	// Owners changes a WorkItem's owner (claim/assign/transfer; ADR-0220 §2). Optional; nil → 503.
+	Owners OwnerCommands
 }
 
 // ServeHTTP routes the UI API. The console routes are GET-only (a non-GET on one is 405, and every other path —
 // including a decide/approve-shaped one — is 404). The chat surface adds its own explicit routes; it can never approve,
 // decide or publish.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var ok bool
+	if r, ok = h.authenticate(w, r); !ok {
+		return
+	}
 	path := r.URL.Path
 	// The console's write routes (ADR-0123 §3, ADR-0130 §3) live on the UI listener only, behind the read-only console's
 	// seam: a human's inline note, and creating a WorkItem spec. They never move the item, approve, decide or publish
@@ -121,6 +137,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.restart(w, r, name) })
 		return
 	}
+	// The retry route (ADR-0178 §2): a human's retry of one Unit or one failed step, POST-only, UI listener only.
+	if name := retryItem(path); name != "" {
+		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.retry(w, r, name) })
+		return
+	}
 	// The source-freshness routes (ADR-0141): refresh one item from its source; re-review at the latest revision.
 	if name := itemAction(path, "refresh"); name != "" {
 		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.refreshItem(w, r, name) })
@@ -130,7 +151,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.rebaseItem(w, r, name) })
 		return
 	}
-	// The inline-feedback routes (ADR-0140): edit/delete a draft, submit the item's drafts as one batch.
+	// The ownership route (ADR-0220 §2): claim, assign or transfer the item's owner.
+	if name := ownerItem(path); name != "" {
+		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.changeOwner(w, r, name) })
+		return
+	}
 	if name := submitFeedbackItem(path); name != "" {
 		routeMethod(w, r, http.MethodPost, func(w http.ResponseWriter, r *http.Request) { h.submitFeedback(w, r, name) })
 		return
@@ -532,6 +557,7 @@ func (h *Handler) buildDetail(r *http.Request, name string) (*ItemDetail, *facto
 	// What is happening now (ADR-0152): the item's running runs and checks with their latest activity.
 	detail.Activity = h.activity(r, &item, runs.Items, checks.Items)
 	detail.StaleAfterSeconds = int(h.staleAfter().Seconds())
+	detail.Recovery = summariseRecovery(item.Status.Recovery)
 	detail.Metrics = deriveMetrics(detail)
 	detail.Stages = deriveStages(&item, workflowSpec, detail)
 	// A Unit's attempt bound is its stage's `check: failed` loop (ADR-0156).
@@ -546,6 +572,11 @@ func (h *Handler) buildDetail(r *http.Request, name string) (*ItemDetail, *facto
 		}
 	}
 	detail.Failures = deriveFailures(detail)
+	detail.Collaboration = h.collaborationEnabled()
+	detail.Permissions = PermissionsSummary{CanWrite: h.canWrite(r)}
+	if principal := h.principalSnapshot(r); principal != nil {
+		detail.Principal = principal
+	}
 	markAddressed(detail.Feedback, runs.Items)
 	if h.Feedback != nil {
 		if plan, err := h.Feedback.Plan(r.Context(), ns, item.Name); err == nil {
@@ -678,8 +709,10 @@ func (h *Handler) createFeedback(w http.ResponseWriter, r *http.Request, itemNam
 		http.Error(w, "the artifact was superseded; comment on its current version", http.StatusConflict)
 		return
 	}
+	// The actor is server-attributed from the verified principal; a client-supplied author is ignored in authenticated
+	// mode (only the loopback unauthenticated mode keeps the legacy free-text author, ADR-0220 §1).
 	author := strings.TrimSpace(body.Author)
-	if author == "" {
+	if h.authenticated() || author == "" {
 		author = h.principal(r)
 	}
 

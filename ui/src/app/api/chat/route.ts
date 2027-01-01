@@ -126,7 +126,14 @@ export function clientTools(tools: ChatRequestBody["tools"]): ToolSet {
  */
 export function chatTools(ctx: PageContext = {}, explainer: Explainer = new HTTPExplainer()): ToolSet {
   const get = async (path: string) => {
-    const res = await fetch(`${uiApiBase()}${path}`, { cache: "no-store" });
+    let headers: Record<string, string> = {};
+    try {
+      const { serverAuthHeaders } = await import("../../../lib/server/auth");
+      headers = await serverAuthHeaders();
+    } catch {
+      // outside a request (unit tests): no session
+    }
+    const res = await fetch(`${uiApiBase()}${path}`, { cache: "no-store", headers });
     if (!res.ok) throw new Error(`GET ${path} -> ${res.status}: ${(await res.text()).trim().slice(0, 200)}`);
     return res.json();
   };

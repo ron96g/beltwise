@@ -52,9 +52,16 @@ type gateRig struct {
 func newGateRig(t *testing.T) (*gateRig, func(func(*factoryv1.WorkItem) bool) *factoryv1.WorkItem) {
 	t.Helper()
 	scheme := testScheme(t)
-	c := testClient(t, scheme, prReviewLike(), itemOf("pr-883", "pr-review-like"))
+	c := testClient(t, scheme, prReviewLike(), itemOf("pr-883", "pr-review-like"),
+		artifactTypeResource(t, "research-notes"), artifactTypeResource(t, "pr-review-report"))
 	dp := doneFake()
+	// Every step records its declared outputs so the engine advances to the human gate.
+	dp.Result.Artifacts = []runtimepkg.Artifact{
+		{Type: "research-notes", Format: "markdown", Content: "# Research\n\nAffected: the review."},
+		{Type: "pr-review-report", Format: "json", Content: `{"verdict":"accepted","summary":"The pull request is fine.","rationale":"It matches the approved plan.","accepted":[],"requiredChanges":[],"findings":[]}`},
+	}
 	wi, ar := reconcilers(scheme, c, dp)
+	ar.ArtifactTypes = artifactResolver(c)
 	gates := &decide.Gates{Client: c}
 	base := uiServer(t, &ui.Handler{Client: c, Recorder: transcript.NewMemory(), Namespace: "default", Decider: gates, Answerer: gates})
 	return &gateRig{c: c, base: base, dp: dp}, func(stop func(*factoryv1.WorkItem) bool) *factoryv1.WorkItem {

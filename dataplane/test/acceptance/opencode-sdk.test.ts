@@ -239,7 +239,7 @@ async function runWithError(error: { status: number; body: string; headers?: Rec
   }
 }
 
-// AC-C5-4 (real SDK): a provider error ends the run with the provider's message — it never loops to the step budget
+// AC-C29-14 / AC-C5-4 (real SDK): a provider error ends the run with the provider's message and failureClass infrastructure — it never loops to the step budget
 // (ADR-0125). A terminal error (402 insufficient credits) fails at once; a transient blip (429) is retried in the pod a
 // bounded number of times and then fails (ADR-0201), so it never waits silently either.
 test("AC-C5-4 (real SDK): a provider error fails the run, never looping to the budget", async () => {
@@ -255,6 +255,7 @@ test("AC-C5-4 (real SDK): a provider error fails the run, never looping to the b
     }),
   });
   assert.equal(terminal.result.status, "failed");
+  assert.equal(terminal.result.failureClass, "infrastructure", "a provider failure is an infrastructure stop (ADR-0178)");
   assert.match(terminal.result.message ?? "", /402/);
   assert.match(terminal.result.message ?? "", /insufficient credits/);
   // It failed at once, not after a step-budget loop.
@@ -270,6 +271,7 @@ test("AC-C5-4 (real SDK): a provider error fails the run, never looping to the b
     body: JSON.stringify({ error: { type: "upstream_error", status: 429, message: "rate limited" } }),
   });
   assert.equal(transient.result.status, "failed");
+  assert.equal(transient.result.failureClass, "infrastructure", "a persistent provider blip is an infrastructure stop");
   assert.match(transient.result.message ?? "", /rate limited/);
   assert.ok(
     transient.events.some((e) => e.role === "note" && /failed transiently/.test(e.content)),

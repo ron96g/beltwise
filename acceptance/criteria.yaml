@@ -194,6 +194,12 @@ milestones:
   C30:
     title: The candidate only moves forward; a review loop redoes the Units it names
     status: done
+  C29:
+    title: Recovery - classify, retry the smallest unit, never stall
+    status: done
+  C31:
+    title: Re-review at latest fetches the head first
+    status: done
   C32:
     title: Definitions live in their own repository
     status: done
@@ -244,12 +250,15 @@ milestones:
     status: done
   M42:
     title: The login page (visual MVP)
-    status: pending
+    status: done
   M43:
     title: The Kanban board
     status: done
   M44:
     title: Readable artifacts and a two-column decision card
+    status: done
+  M45:
+    title: Collaboration on work items (OIDC identity, one owner)
     status: done
   K1:
     title: Runners and checks as pods, runtime surface over TCP
@@ -4236,6 +4245,100 @@ criteria:
     tests:
       - controlplane/test/acceptance/c30_acceptance_test.go
 
+  - id: AC-C31-1
+    milestone: C31
+    statement: >-
+      Re-review at latest (`POST /api/v1/workitems/{name}/rebase`, `restart.Rebaser`) fetches the current head from the
+      item's source before re-pinning: with an item pinned at revA whose stored `spec.upstream` is stale at revB (or
+      equals the pinned revA) while the source reports revC, the route calls the connector's `ItemGetter` once and
+      re-pins `spec.revision` to revC and `spec.restart` in one optimistic-locked spec patch from the WorkItem the
+      refresh wrote (its fresh resourceVersion), so a lagging cached read causes neither a stale re-pin nor a false
+      conflict; the response is `{from: revA, to: revC, restart}` naming the freshly fetched head, and a
+      client-supplied revision is never trusted (ADR-0186 §1, §3).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-2
+    milestone: C31
+    statement: >-
+      Preconditions are checked before any fetch and a refused request changes nothing: an unknown item is 404, an item
+      with no source to refresh from (a manual item) is 409, and an item with a publication of the current review in
+      flight is 409 — each with no source fetch, no `spec.revision` change and no `spec.restart` added (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-3
+    milestone: C31
+    statement: >-
+      A failed source fetch fails closed: the re-review is refused with 502 and the connector's readable error text,
+      and the item is not re-pinned or restarted (never falling back to the stored `spec.upstream`); without a refresh
+      port the route refuses with 503 and changes nothing (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-4
+    milestone: C31
+    statement: >-
+      When the source still reports the pinned revision after the refresh, the re-review is refused with 409 "already
+      at the latest revision" and nothing is re-pinned or restarted, while the refresh has still recorded
+      `spec.upstream.observedAt` and the current head (so the item is no longer outdated) (ADR-0186 §2, §5).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-5
+    milestone: C31
+    statement: >-
+      When the item changes concurrently between the refresh and the re-pin patch, the re-review returns 409 "reload
+      and retry" and does not re-pin `spec.revision` (the refresh's update to `spec.upstream` remains) (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-6
+    milestone: C31
+    statement: >-
+      Every caller gets the fetch server-side: the automatic re-review (`RebaseTo`) refreshes from the source before
+      re-pinning, patches from the WorkItem the refresh wrote (its fresh resourceVersion), and re-pins only while the
+      fresh head still equals the revision it decided; if the source moved on to another head it refuses and nothing is
+      re-pinned (ADR-0186 §1, §4).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-7
+    milestone: C31
+    statement: >-
+      Without an ItemGetter the refresh fetches the source's items for this item: a listed item is refreshed and
+      re-pinned at its fetched head, and a fetch that does not list the item fails closed as a 502 upstream failure
+      naming the source rather than leaving the stored upstream revision to be re-pinned (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-8
+    milestone: C31
+    statement: >-
+      Errors from the refresh are classified explicitly: a Kubernetes write conflict is 409, an item that disappeared
+      mid-request is 404 and is never recreated, and a deleted Source (a source-resolution error) is a 502 upstream
+      failure naming the source, never a missing WorkItem; nothing is re-pinned (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
+  - id: AC-C31-9
+    milestone: C31
+    statement: >-
+      In the automatic re-review a failed source fetch — including a permanent failure such as an unlisted item or a
+      deleted Source — emits a Warning event and returns an error so the controller-runtime rate limiter backs the
+      per-item retry off instead of polling every 10s; the item is not re-pinned (ADR-0186 §2).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c31_acceptance_test.go
+
   # A1 — approval policies auto-approve low-impact gates (ADR-0180)
   - id: AC-A1-1
     milestone: A1
@@ -4834,7 +4937,7 @@ criteria:
   - id: AC-M42-1
     milestone: M42
     statement: >-
-      `/login` renders a full-viewport three.js (WebGL) starfield without the console's app shell (no header, navbar or assistant), and its intro runs in order — stars, supernova, zoom, login — exposed as `data-phase` on the scene.
+      `/login` renders a full-viewport three.js (WebGL) starfield without the console's app shell (no header, navbar or assistant), and its intro runs in order — stars, sunrise, zoom, login — exposed as `data-phase` on the scene.
     status: verified
     tests:
       - ui/test/e2e/login.spec.ts
@@ -4842,7 +4945,7 @@ criteria:
   - id: AC-M42-2
     milestone: M42
     statement: >-
-      The sign-in form (email, password, Sign in) is not shown during the intro and pops up only once the camera has zoomed into the supernova.
+      The sign-in form (email, password, Sign in) is not shown during the intro and pops up only once the camera has zoomed into the sunrise.
     status: verified
     tests:
       - ui/test/e2e/login.spec.ts
@@ -6329,3 +6432,260 @@ criteria:
     status: verified
     tests:
       - controlplane/test/acceptance/c40_acceptance_test.go
+
+  # C29 — recovery: classify, retry the smallest unit, never stall (ADR-0178)
+  - id: AC-C29-1
+    milestone: C29
+    statement: >-
+      `AgentRun.status.failureClass` is the AgentRun's sibling of `CheckRun.status.failureClass` and is written by the
+      AgentRun controller: a run the data plane or backend reports failed is classified `infrastructure` (a sandbox,
+      backend or missing-workspace failure) or `agent` (a model/step-budget/no-finish/malformed-output failure) while
+      keeping its reason, and a run that succeeded without recording a declared output is `agent`.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-2
+    milestone: C29
+    statement: >-
+      An `infrastructure` stop retries the same attempt — a fresh AgentRun with the same attempt number, named
+      deterministically as an infrastructure retry — bounded by `maxInfraRetries` (default 2) and without consuming an
+      agent attempt; when the retries are used up the item is `Blocked` with class `human`, the reason and the action
+      that resumes it.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-3
+    milestone: C29
+    statement: >-
+      An `agent` stop creates the next attempt of that Unit or step (bounded by the stage's attempts) with a
+      control-plane-recorded `attempt-failure` input naming what happened, the last summary and the step count; when
+      the attempts are used up the item is `Blocked` with class `human`, the reason and the resuming action — never
+      `Failed` and never a silent wait.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-4
+    milestone: C29
+    statement: >-
+      A human Retry of a Unit redoes only that Unit and the Units downstream of it in the dependency graph, from the
+      commit its last attempt started from; Units it does not reach keep their ready state and are not re-run.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-5
+    milestone: C29
+    statement: >-
+      A human Retry of a failed step redoes only that step; the stage's earlier steps keep their live runs and
+      artifacts and are not re-run.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-6
+    milestone: C29
+    statement: >-
+      `WorkItem.spec.retry {id, unit|step}` is written through a narrow UI-listener-only POST route
+      (`/api/v1/workitems/{name}/retry`) behind the request's namespace/Principal seam and is handled by the engine
+      exactly once per id (`status.retryHandled`); unknown unit/step or malformed input is 400, unknown item 404,
+      non-POST 405 and an unwired route 503; the console offers Retry on a Unit row and on a failed step through the
+      same-origin write seam.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+      - ui/test/acceptance/c29-retry.test.ts
+
+  - id: AC-C29-7
+    milestone: C29
+    statement: >-
+      Every reconcile runs a stall check: an item that is not terminal, not Blocked and not waiting at an open
+      Approval, Clarification or watch gate, with no running or queued run or check and no undelivered outbox message,
+      is classified (a missing output as `agent`, a missing child as `infrastructure`) and acted on rather than waited
+      on; the stall is a Warning event, recorded on the item and shown on the console's Now strip.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+      - ui/test/acceptance/c29-retry.test.ts
+
+  - id: AC-C29-8
+    milestone: C29
+    statement: >-
+      An item has a recovery budget of automatic retries plus agent attempts (default 10, overridable per Workflow);
+      when it is used the item is `Blocked` for a human with class, reason, resuming action and the history of what was
+      retried and why; an explicit human restart or retry resets it.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-9
+    milestone: C29
+    statement: >-
+      A local factory start pins the data plane: it copies the data-plane entrypoint's directory into the data root
+      and resolves the bwrap runner from that copy, so editing the working tree afterwards never changes what a run
+      executes (a cluster already runs the pinned image).
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-10
+    milestone: C29
+    statement: >-
+      A `work` stop (a failed readiness check) keeps the existing loop behaviour unchanged: the Unit is re-attempted
+      with the `check-failures` artifact and the same attempt bound, and the retry is recorded in the item's recovery
+      history.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-11
+    milestone: C29
+    statement: >-
+      An incomplete agent/step run never advances as a success — even when an earlier-round decided Approval or
+      Clarification is live — and the stall check derives a missing child from the typed wait state, never from message
+      text; a suspected missing child is confirmed with the uncached reader, so informer lag never declares a false
+      stall or spends budget; a confirmed missing child is recreated under the same name in the same round (idempotent),
+      preserving `startStep`, `unitRetry` and `unitRedo`; a workspace re-prepare (re-pin) causes no false stall.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-12
+    milestone: C29
+    statement: >-
+      A review re-entry's persisted redo set and report survive a human Unit Retry (the independent redo Unit runs in
+      the fresh round and the retried Unit receives the report input), while ready Units outside the retried closure
+      are dropped from the set and not re-run; retrying an already-ready Unit is refused server-side (and 409 on the
+      route) without moving the candidate; Retry during AwaitingApproval is 409; a Retry supersedes the stage's open
+      Approval and Clarification and failed publication; and `reviewApproved` is round-scoped to the newest live
+      approval of the stage.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-13
+    milestone: C29
+    statement: >-
+      The documented ADR-0178 implementation exceptions hold: an infrastructure `CheckRun` blocks without a retry or a
+      consumed attempt (ADR-0156), and a `Workspace` preparation failure still ends the item `Failed` naming the
+      configuration error.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+
+  - id: AC-C29-14
+    milestone: C29
+    statement: >-
+      The real backends classify stops, not a fake-supplied class: the bwrap backend reports an interrupted runner and
+      a bad `result.json` as `infrastructure`, carries `failureClass` from `result.json` (the parser shared with the
+      kubernetes runner path), the real `runner.ts` entrypoint sends `failureClass: infrastructure` on all three crash
+      exits (no agent, `runner.run` throw, `main()` throw), and the data plane reports a provider failure
+      (5xx/429/quota/payment) as `failureClass: infrastructure` through the run result (contracts/runtime-session.md);
+      the AgentRun controller records that class and retries the same attempt.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/c29_acceptance_test.go
+      - controlplane/internal/backend/provider_test.go
+      - dataplane/test/acceptance/opencode-sdk.test.ts
+      - dataplane/test/acceptance/opencode-runner.test.ts
+
+  - id: AC-M45-1
+    milestone: M45
+    statement: >-
+      `/login` keeps the ADR-0192 scene and timeline but signs in through OIDC (authorization code + PKCE), keeps a
+      server-side session, redirects unauthenticated console routes to `/login`, and logout clears the session; the
+      explicit loopback-only unauthenticated mode serves the console without identity but disables collaboration.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+      - ui/test/acceptance/m45-auth.test.ts
+
+  - id: AC-M45-2
+    milestone: M45
+    statement: >-
+      The UI listener verifies the token (JWKS, issuer, audience, expiry) and builds a `Principal {subject, email,
+      groups}`; every route and stream checks `SubjectAccessReview` against the target namespace (viewer reads,
+      operator writes) and actor identity/timestamps are server-attributed, so a cross-namespace read or write and a
+      client-supplied actor/namespace are refused.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+      - ui/test/acceptance/m45-auth.test.ts
+
+  - id: AC-M45-3
+    milestone: M45
+    statement: >-
+      Role-based gate approvers are enforced: an authenticated collaborator with namespace access and the gate's
+      approver role can decide the Approval (recorded with their real `Principal`), while a collaborator without the
+      role is refused; ownership alone grants no gate authority.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+
+  - id: AC-M45-4
+    milestone: M45
+    statement: >-
+      A WorkItem has at most one owner recorded as a typed principal snapshot (`spec.owner`); manual items default to
+      their creator, synced/existing items stay unassigned until an authorized human claims them, and transfer is
+      optimistic-locked and audited; ownership is never inferred from a source username or agent, is not a Kubernetes
+      ownerReference (deleting the user leaves the item), and grants neither namespace access nor approver roles.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+
+  - id: AC-M45-7
+    milestone: M45
+    statement: >-
+      Collaborators with namespace access read the item's phases, artifacts, evidence, runs and transcripts and use
+      Rivet explanations as themselves; a viewer's Discussion/Rivet RBAC is proven by AC-M45-9; agents, source sync,
+      run-scoped tokens and machine (system:) identities cannot act as a human owner or collaborator; generic writes
+      are scoped by the caller's shared authorization.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+
+  - id: AC-M45-8
+    milestone: M45
+    statement: >-
+      The console shows the signed-in user with logout and the item owner with claim/assign/transfer only where
+      permitted; the UI API exposes the owner, collaboration flag, verified principal and caller permissions; the
+      ownership write route lives on the UI listener only behind `Principal` and authorization, and SSE only carries
+      the caller's namespace.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_acceptance_test.go
+      - ui/test/acceptance/m45-collaboration.test.ts
+
+  - id: AC-M45-9
+    milestone: M45
+    statement: >-
+      The deployment starts without webhook certificates (no controller-runtime webhook server is registered); the
+      manager and UI listener run as the ServiceAccount rendered by `config/default`
+      (`system:serviceaccount:controlplane-system:controlplane-controller-manager`, asserted against the rendered
+      manifests and matched by the CEL policies); the shipped Kubernetes RBAC matches the console's authorization
+      (viewer reads and has RBAC to create/update discussions and explanations but cannot write items, confirm
+      findings or claim ownership; operator may write items and gates; manager may update WorkItems and create
+      feedbacks; resource browser authorizes feedback as `feedbacks`); the shipped fail-closed admission policies
+      (asserted against the rendered config/default policies) deny a collaborator's direct CREATE/UPDATE forgery of
+      WorkItem owner/restart
+      (including restart.reason), Approval decisions and Clarification answers while allowing a title-only edit and
+      the rendered manager's legitimate writes.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_envtest_test.go
+
+  - id: AC-M45-11
+    milestone: M45
+    statement: >-
+      Guard and authorization hardening: ownership commands are idempotent by request id and optimistic-locked, with
+      concurrent transfers serialized under the shared lock and optimistic locking so exactly one wins and the audit
+      trail stays consistent; the per-item Lease excludes a concurrent holder (proven separately in
+      `internal/collab/lease_test.go`); inline-feedback gate rejection enforces the gate's approver roles; system
+      identities are refused before authorization; login binds OAuth state and nonce to the browser.
+    status: verified
+    tests:
+      - controlplane/test/acceptance/m45_envtest_test.go
+      - controlplane/internal/collab/lease_test.go
+      - ui/test/acceptance/m45-auth.test.ts

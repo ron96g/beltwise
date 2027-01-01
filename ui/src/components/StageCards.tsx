@@ -12,6 +12,7 @@ import { ChangeBadge, sumChanges } from "./ChangeSummary";
 import { FailureAlert } from "./FailureAlerts";
 import { FoldCard } from "./FoldCard";
 import { RestartFromHere } from "./RestartButton";
+import { RetryButton } from "./RetryButton";
 import { StageArtifacts, StageSummary } from "./StageArtifacts";
 
 /** The Mantine colour of each stage state (ADR-0133 §3). */
@@ -142,6 +143,9 @@ export function StageCards({
                     <Text size="xs" c="dimmed">
                       outcome {step.outcome}
                     </Text>
+                  ) : null}
+                  {stage.name === detail.item.stage && (step.phase === "Failed" || (detail.item.phase === "Blocked" && Boolean(step.run))) ? (
+                    <RetryButton item={detail.item.name} step={step.name} />
                   ) : null}
                   {(step.run || step.branches?.some((b) => b.run || b.runs?.length)) && stage.state !== "superseded" ? (
                     <RestartFromHere item={detail.item.name} stage={stage.name} step={step.name} />

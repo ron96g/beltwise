@@ -164,8 +164,12 @@ type CheckScope struct {
 	Reason  string   `json:"reason"`
 }
 
-// Check failure classes (ADR-0156).
+// Failure classes (ADR-0156, ADR-0178): a check's failureClass is check or infrastructure; an AgentRun's is one of
+// infrastructure, agent, work or human.
 const (
 	FailureClassCheck          = "check"
 	FailureClassInfrastructure = "infrastructure"
+	FailureClassAgent          = "agent"
+	FailureClassWork           = "work"
+	FailureClassHuman          = "human"
 )

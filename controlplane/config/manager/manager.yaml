@@ -67,6 +67,10 @@ spec:
             - --health-probe-bind-address=:8081
             - --transcript-store=sqlite
             - --data-root=/var/lib/factory
+            # The default single-user install binds the UI API to loopback inside the pod; this explicit mode keeps the
+            # console working without an identity provider and disables collaboration (ADR-0220 §1). For team
+            # collaboration, configure --oidc-issuer/--oidc-client-id instead and remove this flag.
+            - --ui-unauthenticated
           # HOME is the factory's own home (the writable, persistent data root), not the image's /tmp, so a `~/…` path
           # a definition might still name resolves under it. The root filesystem is read-only, so /tmp is a separate
           # writable emptyDir (git's temp files — a clone, a bundle, an ingest fails without it).

@@ -12,7 +12,7 @@ import { LoginCard } from "./LoginCard";
 import styles from "./login.module.css";
 import { startPlanetScene, supportsWebGL, type SceneHandle } from "./scene";
 
-export function LoginExperience() {
+export function LoginExperience({ authMode = "loopback" }: { authMode?: "oidc" | "loopback" }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<SceneHandle | null>(null);
   const [phase, setPhase] = useState<LoginPhase>("stars");
@@ -55,7 +55,7 @@ export function LoginExperience() {
         </button>
       ) : (
         <div className={styles.center}>
-          <LoginCard />
+          <LoginCard authMode={authMode} />
         </div>
       )}
     </main>

@@ -5,7 +5,7 @@ description: >-
   definition of done, marks the state, and reports back a compact summary with the proof. Use it to keep the main
   session's context clean.
 mode: subagent
-model: github-copilot/claude-opus-5.5
+model: openrouter/deepseek/deepseek-v4.1-flash-1214#low
 color: "#3ba55d"
 steps: 120
 permissions:

@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-09
 - **Amends:** ADR-0141 §3 (re-review at latest is no longer only a human decision, when a repository opts in)
+- **Amended by:** ADR-0186 (re-review at latest fetches the head first; §4's "no fetch here" is superseded — the
+  automatic re-review shares the fetch, backs off with a Warning event when it fails)
 
 ## Context
 
@@ -36,6 +38,15 @@ watcher (ADR-0172) already reacts to new commits.
 6. **Observable.** `RestartRequest.reason` (optional) — the engine uses it as the item's message and in its `Restarted`
    event; the reconciler emits a Normal `AutoRebase` event "re-reviewing at <sha>: the pull request moved". The item
    detail's `autoRebase` lets the outdated banner say the factory re-reviews automatically.
+
+## Amendment by ADR-0186
+
+Decision 4's "freshness comes only from what sync/refresh recorded (no fetch here)" is superseded: the shared
+`restart.Rebaser` now fetches the head from the source before re-pinning, so the automatic re-review does the same and
+re-pins only if the fresh head still equals the one it decided (otherwise it refuses and re-decides). A failed fetch
+(including a deleted Source or a source that no longer lists the item) emits a Warning `AutoRebaseFailed` event and
+returns an error, so controller-runtime's rate-limited backoff applies instead of a fixed 10-second requeue. The rest
+of this decision stands.
 
 ## Consequences
 

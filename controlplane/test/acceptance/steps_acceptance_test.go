@@ -96,7 +96,8 @@ func TestAC_M17_1_StageRunsOneRunPerStepInOrder(t *testing.T) {
 
 	dp := runtimepkg.NewFake()
 	dp.Done = true
-	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass"}
+	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
+		Artifacts: []runtimepkg.Artifact{{Type: "implementation-plan", Format: "json", Content: planImplementationPlan}}}
 	wi, ar := reconcilers(scheme, c, dp)
 	ar.Agents = &agent.K8sResolver{Client: c, Namespace: "default"}
 	ar.Skills = &skill.K8sResolver{Client: c, Namespace: "default"}

@@ -26,9 +26,10 @@ export function uiApiBase(): string {
  * model access; a provider key is never involved.
  */
 export async function createChatSession(base: string = uiApiBase(), name = ""): Promise<ChatSession> {
+  const { serverAuthHeaders } = await import("./server/auth");
   const res = await fetch(`${base}/api/v1/chat/sessions`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(await serverAuthHeaders()) },
     body: JSON.stringify({ name }),
     cache: "no-store",
   });

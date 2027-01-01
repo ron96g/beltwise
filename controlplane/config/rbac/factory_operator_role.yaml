@@ -1,0 +1,48 @@
+# ADR-0220 §1/§2: the shipped operator role for console collaborators, checked by the UI listener's
+# SubjectAccessReview. An operator is a viewer plus the human write routes: create/restart/anchor work items, decide
+# gates, answer clarifications, submit inline feedback and claim/assign/transfer ownership (authorization on the item
+# is still revalidated server-side). Ownership never grants this role, and this role never grants access to another
+# namespace. Bind it per namespace with a RoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: factory-operator
+rules:
+  - apiGroups: ["factory.ai-dlc.io"]
+    resources:
+      - workitems
+      - agentruns
+      - workspaces
+      - checkruns
+      - artifacts
+      - approvals
+      - clarifications
+      - feedbacks
+      - outboxmessages
+      - discussions
+      - explanations
+      - workflows
+      - agents
+      - skills
+      - artifacttypes
+      - approvalpolicies
+      - repositories
+      - sources
+      - modelproviders
+      - sandboxprofiles
+    verbs: ["get", "list", "watch"]
+  # Guarded human-written fields (owner, restart, gate decisions, clarification answers) are written only by the
+  # control plane's UI listener (the manager's service account) and enforced by the shipped admission policies.
+  - apiGroups: ["factory.ai-dlc.io"]
+    resources:
+      - workitems
+      - approvals
+      - clarifications
+      - feedbacks
+      - discussions
+      - explanations
+      - artifacts
+      - agentruns
+      - workspaces
+      - checkruns
+    verbs: ["create", "update", "patch", "delete"]

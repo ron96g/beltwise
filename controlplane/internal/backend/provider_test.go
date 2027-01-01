@@ -109,3 +109,17 @@ func readJSON(t *testing.T, path string, v any) {
 		t.Fatalf("decode %s: %v", path, err)
 	}
 }
+
+// AC-C29-14: the result parser shared by bwrap's result.json and the kubernetes runner's posted RunResult carries
+// failureClass (ADR-0178): infrastructure when the data plane classified the stop, and infrastructure when the file
+// cannot be parsed.
+func TestAC_C29_14_ResultParserCarriesFailureClass(t *testing.T) {
+	res := parseResult([]byte(`{"status":"failed","message":"provider 503","failureClass":"infrastructure"}`))
+	if res.Status != runtime.RunFailed || res.FailureClass != runtime.FailureInfrastructure || res.Message != "provider 503" {
+		t.Fatalf("parsed result = %+v, want failed infrastructure with the message", res)
+	}
+	bad := parseResult([]byte(`{not json`))
+	if bad.Status != runtime.RunFailed || bad.FailureClass != runtime.FailureInfrastructure {
+		t.Fatalf("bad result = %+v, want failed infrastructure", bad)
+	}
+}

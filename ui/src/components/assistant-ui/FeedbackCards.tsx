@@ -170,8 +170,21 @@ export const SubmitFeedbackCard: FC<ToolCallMessagePartProps<Record<string, unkn
   const [error, setError] = useState<string | null>(null);
   const pending = result === undefined;
   useEffect(() => {
-    if (!pending) return;
-    loadPreview(item).then(setPreview, (e) => setError(e instanceof Error ? e.message : String(e)));
+    setPreview(null);
+    setError(null);
+    if (!pending || !item) return;
+    let alive = true;
+    loadPreview(item).then(
+      (p) => {
+        if (alive) setPreview(p);
+      },
+      (e) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
+    return () => {
+      alive = false;
+    };
   }, [item, pending]);
   if (!pending) {
     const r = result as { confirmed?: boolean; summary?: string };

@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { AnchorLink } from "../../../components/AppLink";
 import { ItemView } from "../../../components/ItemView";
 import { PageError } from "../../../components/PageError";
-import { ApiError, getItem, getTranscript } from "../../../lib/api";
+import { ApiError } from "../../../lib/api";
+import { getItem, getTranscript } from "../../../lib/server/api";
 
 // The item detail: an async server component that reads the UI API (the item and, for a selected run, its transcript)
 // and hands the data to the phase-centric `ItemView` (ADR-0105 §2, ADR-0112 §1). The browser stays behind this

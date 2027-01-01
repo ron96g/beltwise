@@ -4,7 +4,7 @@ import { BoardView } from "../../components/board/BoardView";
 import { NewItemButton } from "../../components/NewItemButton";
 import { PageError } from "../../components/PageError";
 import { SyncButton } from "../../components/SyncButton";
-import { getItems, getNewItemOptions } from "../../lib/api";
+import { getItems, getNewItemOptions } from "../../lib/server/api";
 import { getSyncableSources } from "../../lib/syncable";
 
 // The Kanban board (ADR-0194): an async server component that reads the UI API through the server-side seam

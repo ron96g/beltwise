@@ -34,7 +34,9 @@ test("AC-M22-3: the navbar lists every kind in sections with a live count badge"
     "Model providers",
     "Sandbox profiles",
   ]) {
-    await expect(nav.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
+    // Exact label (optionally followed by its live count badge, whose aria-label repeats the label).
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(nav.getByRole("link", { name: new RegExp(`^${escaped}(?: \\d+(?: ${escaped})?)?$`) })).toBeVisible();
   }
 
   // A live count badge per kind (the stub has four work items).

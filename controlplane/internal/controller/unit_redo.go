@@ -25,6 +25,16 @@ type unitRedo struct {
 // findings name, plus their downstream Units, are redone; a blocking finding naming no Unit, or no such report (a
 // human reject), redoes every Unit.
 func (r *WorkItemReconciler) unitRedo(ctx context.Context, item *factoryv1.WorkItem, stage string, manifest units.Manifest) (unitRedo, error) {
+	// A review re-entry's redo set is persisted on the status so a human Retry during the redo keeps the remaining set
+	// and the triggering report (ADR-0178 §2).
+	if ur := item.Status.UnitRedo; ur != nil && ur.Stage == stage && ur.Round == item.Status.Round {
+		return unitRedo{Units: stringSet(ur.Units), ReportType: ur.ReportType}, nil
+	}
+	// A human Unit retry enters its own round with the target already superseded: the normal ledger applies, so the
+	// Units it does not reach keep their ready state (ADR-0178 §2).
+	if item.Status.UnitRetry != nil && item.Status.UnitRetry.Round == item.Status.Round {
+		return unitRedo{}, nil
+	}
 	var runs factoryv1.AgentRunList
 	if err := r.List(ctx, &runs, client.InNamespace(item.Namespace)); err != nil {
 		return unitRedo{}, err
@@ -75,7 +85,26 @@ func (r *WorkItemReconciler) unitRedo(ctx context.Context, item *factoryv1.WorkI
 		out.ReportType = report.Spec.ArtifactTypeRef.Name
 	}
 	out.Units = redoSet(manifest, findings, report != nil)
+	rt := ""
+	if report != nil {
+		rt = report.Spec.ArtifactTypeRef.Name
+	}
+	unitsList := make([]string, 0, len(out.Units))
+	for _, u := range manifest.Units {
+		if out.Units[u.ID] {
+			unitsList = append(unitsList, u.ID)
+		}
+	}
+	item.Status.UnitRedo = &factoryv1.UnitRedoStatus{Stage: stage, Round: item.Status.Round, ReportType: rt, Units: unitsList}
 	return out, nil
+}
+
+func stringSet(list []string) map[string]bool {
+	out := make(map[string]bool, len(list))
+	for _, s := range list {
+		out[s] = true
+	}
+	return out
 }
 
 // reviewFinding is the part of a review finding the engine reads: its severity and the Units it names.
@@ -121,23 +150,9 @@ func redoSet(m units.Manifest, findings []reviewFinding, haveReport bool) map[st
 		return out
 	}
 	// Downstream: a Unit depending (transitively) on a redone Unit is redone too; the manifest is acyclic.
+	roots := make([]string, 0, len(named))
 	for id := range named {
-		out[id] = true
+		roots = append(roots, id)
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, u := range m.Units {
-			if out[u.ID] {
-				continue
-			}
-			for _, dep := range u.DependsOn {
-				if out[dep] {
-					out[u.ID] = true
-					changed = true
-					break
-				}
-			}
-		}
-	}
-	return out
+	return unitClosure(m, roots)
 }

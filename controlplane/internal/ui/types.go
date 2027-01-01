@@ -67,6 +67,10 @@ type ItemSummary struct {
 	// WorkflowPhase is the phase of the item's current stage in its workflow (the board's neutral badge, ADR-0194);
 	// derived, omitted when the workflow or the stage is unknown.
 	WorkflowPhase string `json:"workflowPhase,omitempty"`
+	// Owner is the one accountable human (ADR-0220 §2); absent until an authorized human claims the item.
+	Owner *factoryv1.PrincipalSnapshot `json:"owner,omitempty"`
+	// OwnerHistory is the audited history of ownership changes, oldest first (ADR-0220 §2).
+	OwnerHistory []factoryv1.OwnershipChange `json:"ownerHistory,omitempty"`
 }
 
 // RunResultSummary is a run's structured outcome, taken from the (untrusted) finish payload the controller validated.
@@ -350,6 +354,20 @@ type ItemDetail struct {
 	// Failures lists the item's failed live children (AgentRun, Workspace, CheckRun) with their reason, so the console
 	// shows why an item failed (ADR-0133 §6).
 	Failures []FailureSummary `json:"failures"`
+	// Recovery is the item's recovery budget, history, last human stop and newest stall (ADR-0178).
+	Recovery *RecoverySummary `json:"recovery,omitempty"`
+	// Collaboration is true when owner assignment is enabled (false in the loopback-only unauthenticated mode).
+	Collaboration bool `json:"collaboration"`
+	// Permissions says what the caller may do on this item, so the console offers only permitted controls (ADR-0220 §4).
+	Permissions PermissionsSummary `json:"permissions"`
+	// Principal is the authenticated caller (never client-supplied); absent in loopback mode.
+	Principal *factoryv1.PrincipalSnapshot `json:"principal,omitempty"`
+}
+
+// PermissionsSummary is what the caller may do on an item (ADR-0220 §4): the console offers claim/assign/transfer only
+// where permitted.
+type PermissionsSummary struct {
+	CanWrite bool `json:"canWrite"`
 }
 
 // WorkflowSummary is the item's workflow: its ordered stage names (a flat list) and its phases, so the console renders

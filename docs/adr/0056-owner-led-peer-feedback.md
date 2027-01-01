@@ -1,6 +1,6 @@
 # ADR-0056: Owner-led peer feedback before construction
 
-- **Status:** Proposed
+- **Status:** Superseded by ADR-0220 (peer feedback threads removed by ADR-0221; identity and one owner kept)
 - **Date:** 2026-11-15
 - **Deciders:** project owner
 - **Builds on:** ADR-0002, ADR-0005, ADR-0006, ADR-0009, ADR-0011, ADR-0012, ADR-0025,

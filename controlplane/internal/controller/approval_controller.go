@@ -28,6 +28,7 @@ import (
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
 	"github.com/ron96g/beltwise/controlplane/internal/approvalpolicy"
+	"github.com/ron96g/beltwise/controlplane/internal/collab"
 )
 
 // PolicyDecider is the DecidedBy prefix of an approval policy's decision (ADR-0180 §3).
@@ -42,6 +43,8 @@ type ApprovalReconciler struct {
 	Policies approvalpolicy.Evaluator
 	// Events records PolicyApproved; optional.
 	Events record.EventRecorder
+	// Lock serializes the policy decision with human gate decisions and ownership changes. Optional.
+	Lock *collab.Mutex
 }
 
 // +kubebuilder:rbac:groups=factory.ai-dlc.io,resources=approvals,verbs=get;list;watch;create;update;patch;delete
@@ -124,6 +127,11 @@ func (r *ApprovalReconciler) reconcilePolicies(ctx context.Context, a *factoryv1
 	w := a.Status.Policy
 	if w == nil || !w.Passed || w.Mode != approvalpolicy.ModeEnforce {
 		return false, 0, nil
+	}
+	// Serialize the policy decision with human gate decisions and ownership changes.
+	if r.Lock != nil {
+		r.Lock.Lock()
+		defer r.Lock.Unlock()
 	}
 	// The recorded enforcing winner decides; an optimistic lock lets a human's concurrent decision win.
 	base := a.DeepCopy()

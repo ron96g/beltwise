@@ -18,6 +18,7 @@ export function noteState(note: FeedbackSummary): "draft" | "submitted" | "addre
 export function ArtifactFeedback({
   artifact,
   notes = [],
+  itemName,
 }: {
   itemName: string;
   artifact: ArtifactSummary;

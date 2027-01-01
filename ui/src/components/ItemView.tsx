@@ -4,6 +4,7 @@ import {
   Accordion,
   Anchor,
   Badge,
+  Box,
   Card,
   Group,
   Paper,
@@ -34,6 +35,7 @@ import { OutdatedBanner, RefreshFromSource } from "./SourceFreshness";
 import { DiscussButton } from "./DiscussionPanel";
 import { ExportDesignButton } from "./ExportDesignButton";
 import { ItemDetail } from "./ItemDetail";
+import { OwnerHeader } from "./OwnerHeader";
 import { ItemPanels } from "./ItemPanels";
 import { MarkdownView } from "./Markdown";
 import { PhaseArtifactView } from "./PhaseArtifact";
@@ -220,6 +222,15 @@ export function ItemView({
                 {item.message}
               </Text>
             ) : null}
+            <Box mt={8}>
+              <OwnerHeader
+                itemName={item.name}
+                owner={item.owner}
+                history={item.ownerHistory ?? []}
+                collaboration={detail.collaboration ?? false}
+                canWrite={detail.permissions?.canWrite ?? false}
+              />
+            </Box>
           </Paper>
 
           <NowStrip

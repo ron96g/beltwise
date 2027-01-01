@@ -24,14 +24,23 @@ interface ExplainSession {
   thread?: { question: string; answer: string }[];
 }
 
+async function authHeaders(): Promise<Record<string, string>> {
+  try {
+    const { serverAuthHeaders } = await import("../server/auth");
+    return await serverAuthHeaders();
+  } catch {
+    return {};
+  }
+}
+
 async function getJSON<T>(base: string, path: string): Promise<T> {
-  const res = await fetch(`${base}${path}`, { cache: "no-store" });
+  const res = await fetch(`${base}${path}`, { cache: "no-store", headers: await authHeaders() });
   if (!res.ok) throw new Error(`GET ${path} -> ${res.status}`);
   return (await res.json()) as T;
 }
 
 async function postJSON<T>(base: string, path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+  const res = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(await authHeaders()) }, body: JSON.stringify(body), cache: "no-store" });
   const text = (await res.text()).trim();
   if (!res.ok) throw new ExplainError(res.status, text || `POST ${path} -> ${res.status}`);
   return JSON.parse(text) as T;

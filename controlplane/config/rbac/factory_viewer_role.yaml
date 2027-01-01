@@ -1,0 +1,41 @@
+# ADR-0220 §1/§2: the shipped read role for console collaborators, checked by the UI listener's SubjectAccessReview.
+# A viewer reads every factory resource in the namespace they are bound to, may use Discussion/Rivet as themselves,
+# and can never write work items, decide a gate or assign ownership. Bind it per namespace with a RoleBinding for the
+# people/groups who should collaborate on that namespace's work.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: factory-viewer
+rules:
+  - apiGroups: ["factory.ai-dlc.io"]
+    resources:
+      - workitems
+      - agentruns
+      - workspaces
+      - checkruns
+      - artifacts
+      - approvals
+      - clarifications
+      - feedbacks
+      - outboxmessages
+      - discussions
+      - explanations
+      - workflows
+      - agents
+      - skills
+      - artifacttypes
+      - approvalpolicies
+      - repositories
+      - sources
+      - modelproviders
+      - sandboxprofiles
+    verbs: ["get", "list", "watch"]
+  # A viewer may use Discussion/Rivet as themselves (create/update discussions, create and answer explanations).
+  # Confirming a discussion finding changes the posted review, so it needs operator work-items write (see
+  # factory-operator).
+  - apiGroups: ["factory.ai-dlc.io"]
+    resources: ["explanations"]
+    verbs: ["create", "update"]
+  - apiGroups: ["factory.ai-dlc.io"]
+    resources: ["discussions"]
+    verbs: ["create", "update"]

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
-- **Amended by:** ADR-0211 (automatic re-review at a moved head, opt-in)
+- **Amended by:** ADR-0186 (re-review at latest fetches the head first), ADR-0211 (automatic re-review at a moved head, opt-in)
 - **Extends:** ADR-0104 §4 (source sync), ADR-0094 / ADR-0129 §3 (a pull request item is pinned at a revision),
   ADR-0133 (restart), ADR-0131 (the Sync button)
 

@@ -23,3 +23,27 @@ spec:
     requiredSections: [Summary, Findings, Recommendations]
   export:
     design: true
+---
+apiVersion: factory.ai-dlc.io/v1alpha1
+kind: ArtifactType
+metadata:
+  name: attempt-failure
+spec:
+  format: json
+  description: What happened to a stopped Unit or step attempt, recorded by the control plane for the re-attempt (ADR-0178).
+  schema:
+    version: "1"
+    jsonSchema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      required: [run, stage, attempt, failureClass, reason, stepCount]
+      properties:
+        run: {type: string}
+        stage: {type: string}
+        step: {type: string}
+        unit: {type: string}
+        attempt: {type: integer, minimum: 1}
+        failureClass: {type: string}
+        reason: {type: string}
+        lastSummary: {type: string}
+        stepCount: {type: integer, minimum: 0}

@@ -313,6 +313,20 @@ type UnitExecutionSpec struct {
 	Result string `json:"result,omitempty"`
 }
 
+// RecoverySpec tunes the engine's recovery bounds for a workflow (ADR-0178).
+type RecoverySpec struct {
+	// MaxInfraRetries bounds how often an infrastructure stop retries the same attempt; default 2.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=20
+	// +optional
+	MaxInfraRetries *int32 `json:"maxInfraRetries,omitempty"`
+	// Budget bounds the item's automatic retries plus agent attempts across every stage; default 10.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	Budget *int32 `json:"budget,omitempty"`
+}
+
 // WorkflowSpec is the desired state of a Workflow.
 type WorkflowSpec struct {
 	// Phases hold the ordered stages.
@@ -322,6 +336,10 @@ type WorkflowSpec struct {
 	// unit-result and readiness checks, and leaves the stage only when every Unit is ready (ADR-0114 §2/§4).
 	// +optional
 	UnitExecution *UnitExecutionSpec `json:"unitExecution,omitempty"`
+	// Recovery tunes the item recovery bounds (ADR-0178): maxInfraRetries (default 2) and the recovery budget (default
+	// 10). Absent, the defaults apply.
+	// +optional
+	Recovery *RecoverySpec `json:"recovery,omitempty"`
 }
 
 // +kubebuilder:object:root=true

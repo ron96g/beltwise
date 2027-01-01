@@ -131,7 +131,7 @@ async function main(): Promise<void> {
 
   const agent = readJSON<Agent | null>("agent.json", null);
   if (!agent || !agent.id) {
-    await finishReport({ status: "failed", message: "no agent was delivered for this run" });
+    await finishReport({ status: "failed", message: "no agent was delivered for this run", failureClass: "infrastructure" });
     process.exitCode = 1;
     return;
   }
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
     await finishReport(result);
     if (result.status === "failed") process.exitCode = 1;
   } catch (err) {
-    await finishReport({ status: "failed", message: String(err) });
+    await finishReport({ status: "failed", message: String(err), failureClass: "infrastructure" });
     process.exitCode = 1;
   } finally {
     await runtime.close?.();
@@ -276,7 +276,7 @@ if (process.env.FACTORY_MODE === "materialize-discussion") {
   main()
     .then(() => process.exit(process.exitCode ?? 0))
     .catch(async (err) => {
-      await finishReport({ status: "failed", message: String(err) });
+      await finishReport({ status: "failed", message: String(err), failureClass: "infrastructure" });
       process.exit(1);
     });
 }

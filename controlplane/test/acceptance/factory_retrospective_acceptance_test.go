@@ -6,6 +6,7 @@
 package acceptance
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,17 +172,20 @@ func TestAC_M21_9_ChangesRequestedLoopIsBounded(t *testing.T) {
 		stepAgent("retrospective-analyst", "analyst system prompt", "reasoning"),
 		stepAgent("retrospective-reviewer", "reviewer system prompt", "reasoning"),
 		artifactTypeResource(t, "signal"),
+		artifactTypeResource(t, "retrospective-report"),
 		artifactTypeResource(t, "improvement-review"),
 	)
 	dp := runtimepkg.NewFake()
 	dp.Done = true
 	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass"}
 	// The reviewer never stops requesting changes, so the loop can never resolve: the bound (maxAttempts 2) is hit on
-	// the third challenge.
-	dp.Results = map[string]runtimepkg.RunResult{
-		"item-1-analyze-challenge-r1": {Status: runtimepkg.RunSucceeded, Outcome: "changes-requested"},
-		"item-1-analyze-challenge-r2": {Status: runtimepkg.RunSucceeded, Outcome: "changes-requested"},
-		"item-1-analyze-challenge-r3": {Status: runtimepkg.RunSucceeded, Outcome: "changes-requested"},
+	// the third challenge. Every run records its declared output.
+	dp.Results = map[string]runtimepkg.RunResult{}
+	report := runtimepkg.Artifact{Type: "retrospective-report", Format: "json", Content: retroReport(nil)}
+	review := runtimepkg.Artifact{Type: "improvement-review", Format: "markdown", Content: "# Review\n\nChange this.\n"}
+	for round := 1; round <= 3; round++ {
+		dp.Results[fmt.Sprintf("item-1-analyze-propose-r%d", round)] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass", Artifacts: []runtimepkg.Artifact{report}}
+		dp.Results[fmt.Sprintf("item-1-analyze-challenge-r%d", round)] = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "changes-requested", Artifacts: []runtimepkg.Artifact{review}}
 	}
 	wi := &controller.WorkItemReconciler{Client: c, Scheme: testScheme(t)}
 	ar := &controller.AgentRunReconciler{Client: c, Scheme: testScheme(t), Provider: dp,

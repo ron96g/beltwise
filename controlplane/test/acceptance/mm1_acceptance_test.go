@@ -220,7 +220,8 @@ func newMM1(t *testing.T, wf *factoryv1.Workflow, providers ...client.Object) *m
 	c := testClient(t, scheme, objs...)
 	dp := runtimepkg.NewFake()
 	dp.Done = true
-	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "accepted"}
+	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "accepted",
+		Artifacts: []runtimepkg.Artifact{{Type: "pr-review-report", Format: "json", Content: minimalPRReviewReport}}}
 	dp.Results = map[string]runtimepkg.RunResult{}
 	wi, ar := reconcilers(scheme, c, dp)
 	ar.ArtifactTypes = artifactResolver(c)
@@ -480,6 +481,7 @@ func TestAC_MM1_7_FamiliesInReportsAreObserved(t *testing.T) {
 	rig.succeedAll(2)
 	rig.dp.Results["item-1-review-specialist-review-design-r2"] = runtimepkg.RunResult{Status: runtimepkg.RunFailed, Message: "model unavailable"}
 	drive(t, rig.wi, rig.ar, rig.c, "item-1", reached("Done"))
+	deleteJudgeReports(t, rig.c)
 
 	var arts factoryv1.ArtifactList
 	if err := rig.c.List(context.Background(), &arts); err != nil {

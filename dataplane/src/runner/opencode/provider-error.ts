@@ -32,6 +32,10 @@ export interface ProviderFailure {
   transient: boolean;
   /** The provider's requested wait, when it supplied one. */
   retryAfterMs?: number;
+  /** A provider failure is an infrastructure stop (ADR-0178 §1): retry the same attempt, never an agent attempt. */
+  failureClass: "infrastructure";
+  /** The provider's HTTP status, when recognized. */
+  status?: number;
 }
 
 /**
@@ -86,5 +90,11 @@ export function classifyProviderError(error: ProviderErrorLike): ProviderFailure
   const status = body?.status ?? error.status ?? statusFromText(error.message) ?? statusFromText(error.response?.body);
   const message =
     (body?.message ?? error.response?.body?.trim() ?? error.message ?? "").trim() || "the model provider call failed";
-  return { message, transient: isTransient(status, error.retryAfterMs), retryAfterMs: error.retryAfterMs };
+  return {
+    message,
+    transient: isTransient(status, error.retryAfterMs),
+    retryAfterMs: error.retryAfterMs,
+    failureClass: "infrastructure",
+    status,
+  };
 }

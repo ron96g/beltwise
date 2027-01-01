@@ -60,6 +60,32 @@ spec:
                 required:
                 - id
                 type: object
+              owner:
+                description: |-
+                  Owner is the one accountable human for the item (ADR-0220 §2), a typed principal snapshot. Manual items default
+                  to their authenticated creator; synced and existing items stay unassigned until an authorized human claims
+                  them. Ownership is never a Kubernetes ownerReference and grants neither namespace access nor approver roles.
+                properties:
+                  displayName:
+                    description: DisplayName is the identity's display name, when
+                      provided.
+                    type: string
+                  email:
+                    description: Email is the identity's email claim, when provided.
+                    type: string
+                  issuer:
+                    description: Issuer is the OIDC issuer that asserted the identity.
+                    minLength: 1
+                    type: string
+                  subject:
+                    description: Subject is the identity's immutable subject claim
+                      in that issuer.
+                    minLength: 1
+                    type: string
+                required:
+                - issuer
+                - subject
+                type: object
               repositoryRefs:
                 description: Repositories the item works on.
                 items:
@@ -105,6 +131,28 @@ spec:
                 x-kubernetes-validations:
                 - message: restart.step requires restart.stage
                   rule: '!has(self.step) || has(self.stage)'
+              retry:
+                description: |-
+                  Retry asks the engine to retry one Unit or one failed step (ADR-0178 §2). A human writes it through the console;
+                  the engine handles each id exactly once (status.retryHandled).
+                properties:
+                  id:
+                    description: ID identifies the request; a new id is a new retry.
+                    minLength: 1
+                    type: string
+                  step:
+                    description: Step is the step of the current stage to retry.
+                    type: string
+                  unit:
+                    description: Unit is the Unit id to retry; its downstream Units
+                      are retried too.
+                    type: string
+                required:
+                - id
+                type: object
+                x-kubernetes-validations:
+                - message: retry names exactly one of unit or step
+                  rule: '(has(self.unit) ? 1 : 0) + (has(self.step) ? 1 : 0) == 1'
               revision:
                 description: |-
                   Revision is the revision the item's runs start from (e.g. a pull request's head); empty means the repository's
@@ -309,6 +357,79 @@ spec:
                   reflects.
                 format: int64
                 type: integer
+              ownerHistory:
+                description: ownerHistory is the audited history of ownership changes
+                  (ADR-0220 §2), newest last.
+                items:
+                  description: OwnershipChange is one audited ownership change on
+                    a WorkItem (ADR-0220 §2), written by the controller into status.
+                  properties:
+                    action:
+                      description: Action is claim, assign or transfer.
+                      type: string
+                    actor:
+                      description: Actor is the authenticated principal that made
+                        the change.
+                      type: string
+                    at:
+                      description: At is when the change was observed.
+                      format: date-time
+                      type: string
+                    from:
+                      description: From is the previous owner, when there was one.
+                      properties:
+                        displayName:
+                          description: DisplayName is the identity's display name,
+                            when provided.
+                          type: string
+                        email:
+                          description: Email is the identity's email claim, when provided.
+                          type: string
+                        issuer:
+                          description: Issuer is the OIDC issuer that asserted the
+                            identity.
+                          minLength: 1
+                          type: string
+                        subject:
+                          description: Subject is the identity's immutable subject
+                            claim in that issuer.
+                          minLength: 1
+                          type: string
+                      required:
+                      - issuer
+                      - subject
+                      type: object
+                    to:
+                      description: To is the new owner.
+                      properties:
+                        displayName:
+                          description: DisplayName is the identity's display name,
+                            when provided.
+                          type: string
+                        email:
+                          description: Email is the identity's email claim, when provided.
+                          type: string
+                        issuer:
+                          description: Issuer is the OIDC issuer that asserted the
+                            identity.
+                          minLength: 1
+                          type: string
+                        subject:
+                          description: Subject is the identity's immutable subject
+                            claim in that issuer.
+                          minLength: 1
+                          type: string
+                      required:
+                      - issuer
+                      - subject
+                      type: object
+                  required:
+                  - action
+                  - actor
+                  - at
+                  - to
+                  type: object
+                type: array
               phase:
                 description: phase of the item.
                 enum:
@@ -363,9 +484,103 @@ spec:
                 required:
                 - number
                 type: object
+              recovery:
+                description: recovery is the item's recovery budget, history, last
+                  human stop and newest stall (ADR-0178).
+                properties:
+                  history:
+                    description: History records the automatic recovery actions, oldest
+                      first (bounded).
+                    items:
+                      description: |-
+                        RecoveryEntry is one automatic recovery action the engine took (ADR-0178): an infrastructure retry, an agent
+                        re-attempt or a stall recovery.
+                      properties:
+                        action:
+                          description: Action is what the engine did (e.g. infrastructure-retry,
+                            agent-attempt, stall-restart, check-retry).
+                          type: string
+                        at:
+                          description: At is when the action was recorded.
+                          format: date-time
+                          type: string
+                        attempt:
+                          format: int32
+                          type: integer
+                        class:
+                          description: Class is infrastructure, agent, work or human.
+                          type: string
+                        reason:
+                          description: Reason is why the stop happened.
+                          type: string
+                        run:
+                          description: Run is the stopped run (or a deterministic
+                            stall key) this entry accounts for; an entry is idempotent
+                            per run.
+                          type: string
+                        stage:
+                          type: string
+                        step:
+                          type: string
+                        unit:
+                          type: string
+                      required:
+                      - class
+                      type: object
+                    maxItems: 50
+                    type: array
+                  lastStop:
+                    description: LastStop is the stop that last blocked the item for
+                      a human, with its class, reason and resuming action.
+                    properties:
+                      action:
+                        type: string
+                      at:
+                        format: date-time
+                        type: string
+                      class:
+                        description: 'Class is the failure class: human when the item
+                          waits on a person.'
+                        type: string
+                      reason:
+                        type: string
+                    required:
+                    - class
+                    type: object
+                  stall:
+                    description: Stall is the newest stall the engine detected (ADR-0178
+                      §3).
+                    properties:
+                      action:
+                        type: string
+                      at:
+                        format: date-time
+                        type: string
+                      class:
+                        description: Class is the classification the stall was handled
+                          as (agent or infrastructure, or human when it exhausted).
+                        type: string
+                      reason:
+                        description: Reason says what was missing (a missing output
+                          or a missing child).
+                        type: string
+                    required:
+                    - class
+                    - reason
+                    type: object
+                  used:
+                    description: Used is the number of automatic recovery actions
+                      (retries and agent attempts) consumed from the item's budget.
+                    format: int32
+                    type: integer
+                type: object
               restartHandled:
                 description: restartHandled is the id of the last spec.restart the
                   engine handled (ADR-0133).
+                type: string
+              retryHandled:
+                description: retryHandled is the id of the last spec.retry the engine
+                  handled (ADR-0178 §2).
                 type: string
               reviewFollowUp:
                 description: |-
@@ -405,6 +620,69 @@ spec:
                   startStep is the step the current stage visit starts at after a step restart (ADR-0138): the stage's earlier
                   steps reuse their latest live runs. Cleared on every other stage entry.
                 type: string
+              unitRedo:
+                description: |-
+                  unitRedo is the set of Units a review re-entry of the Unit stage is redoing (ADR-0179 §3), persisted so a human
+                  Retry during the redo keeps the remaining set and the triggering report (ADR-0178 §2).
+                properties:
+                  reportType:
+                    description: ReportType is the ArtifactType of the triggering
+                      review report delivered to each redo attempt.
+                    type: string
+                  round:
+                    description: Round is the stage-visit round the redo applies to.
+                    format: int32
+                    type: integer
+                  stage:
+                    description: Stage is the Unit stage the redo applies to.
+                    type: string
+                  units:
+                    description: Units are the Unit ids to redo in this visit.
+                    items:
+                      type: string
+                    type: array
+                required:
+                - round
+                - stage
+                type: object
+              unitRetry:
+                description: |-
+                  unitRetry marks a round entered by a human Retry of one Unit (ADR-0178 §2): the transposed target Unit was
+                  superseded for this round, so the normal Unit ledger applies (other ready Units are kept, not treated as a review
+                  re-entry that redoes every Unit).
+                properties:
+                  round:
+                    description: Round is the stage-visit round the retry entered.
+                    format: int32
+                    type: integer
+                required:
+                - round
+                type: object
+              waiting:
+                description: |-
+                  waiting is the typed wait state the engine last entered (ADR-0178 §3): the stall check derives a missing child
+                  from this, never from message text. Cleared when the item moves on.
+                properties:
+                  kind:
+                    description: Kind is agent, step, unit, check, workspace, approval,
+                      clarification or publication.
+                    type: string
+                  round:
+                    format: int32
+                    type: integer
+                  stage:
+                    description: Stage and Round identify the stage visit the wait
+                      belongs to.
+                    type: string
+                  step:
+                    description: Step and Unit name the child when the wait is for
+                      one.
+                    type: string
+                  unit:
+                    type: string
+                required:
+                - kind
+                type: object
             type: object
         required:
         - spec

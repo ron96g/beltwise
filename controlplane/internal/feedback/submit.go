@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
 	"github.com/ron96g/beltwise/controlplane/internal/ui"
 	"github.com/ron96g/beltwise/controlplane/internal/workflow"
 )
@@ -151,8 +152,16 @@ func earliestStep(compiled *workflow.Compiled, stage string, drafts []factoryv1.
 	return st.Steps[best].Name
 }
 
-// Submit marks the drafts submitted with one batch id and performs the plan; a failed action unmarks the batch.
-func (s *Submitter) Submit(ctx context.Context, namespace, item, by string) (*ui.FeedbackPlanSummary, error) {
+// Submit marks the drafts submitted with one batch id and performs the plan; a failed action unmarks the batch. The
+// actor is the authenticated caller: the reject path (which decides a gate) enforces the gate's approver roles with
+// the actor's groups, exactly as the direct decide route does.
+func (s *Submitter) Submit(ctx context.Context, namespace, item string, actor auth.Principal) (*ui.FeedbackPlanSummary, error) {
+	by := ui.ConsolePrincipal
+	enforce := false
+	if actor.Issuer != "" && actor.Subject != "" {
+		by = actor.AuditName()
+		enforce = true
+	}
 	p, err := s.plan(ctx, namespace, item)
 	if err != nil {
 		return nil, err
@@ -174,7 +183,7 @@ func (s *Submitter) Submit(ctx context.Context, namespace, item, by string) (*ui
 		}
 		marked = append(marked, d)
 	}
-	if err := s.perform(ctx, namespace, p, by); err != nil {
+	if err := s.perform(ctx, namespace, p, by, actor.Groups, enforce); err != nil {
 		s.unmark(ctx, marked)
 		return nil, err
 	}
@@ -185,9 +194,11 @@ func (s *Submitter) Submit(ctx context.Context, namespace, item, by string) (*ui
 	return &p.summary, nil
 }
 
-func (s *Submitter) perform(ctx context.Context, namespace string, p *plan, by string) error {
+func (s *Submitter) perform(ctx context.Context, namespace string, p *plan, by string, groups []string, enforce bool) error {
 	if p.summary.Action == "reject" {
-		return s.Decider.Decide(ctx, namespace, p.summary.Approval, ui.Decision{Decision: "reject", Reason: rejectReason(p.drafts), By: by})
+		return s.Decider.Decide(ctx, namespace, p.summary.Approval, ui.Decision{
+			Decision: "reject", Reason: rejectReason(p.drafts), By: by, Groups: groups, EnforceApprovers: enforce,
+		})
 	}
 	_, err := s.Restarter.Restart(ctx, namespace, p.item.Name, p.summary.Stage, p.summary.Step)
 	return err

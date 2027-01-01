@@ -28,11 +28,14 @@ const (
 // browsableKind declares one CRD the console can browse: its kind, its plural, its scope and the constructors the
 // generic list/get routes use.
 type browsableKind struct {
-	Kind    string
-	Plural  string
-	Scope   string
-	NewList func() client.ObjectList
-	New     func() client.Object
+	Kind   string
+	Plural string
+	Scope  string
+	// Resource is the Kubernetes RBAC resource plural the route authorizes against; defaults to Plural when empty
+	// (e.g. the `feedback` UI plural maps to the CRD resource `feedbacks`).
+	Resource string
+	NewList  func() client.ObjectList
+	New      func() client.Object
 }
 
 // browsableKinds is the registry: one entry per v2 CRD (ADR-0130 §2). Adding a kind is adding an entry here — no route
@@ -54,7 +57,7 @@ func browsableKinds() []browsableKind {
 			NewList: func() client.ObjectList { return &factoryv1.ApprovalList{} }, New: func() client.Object { return &factoryv1.Approval{} }},
 		{Kind: "Clarification", Plural: "clarifications", Scope: scopeRuntime,
 			NewList: func() client.ObjectList { return &factoryv1.ClarificationList{} }, New: func() client.Object { return &factoryv1.Clarification{} }},
-		{Kind: "Feedback", Plural: "feedback", Scope: scopeRuntime,
+		{Kind: "Feedback", Plural: "feedback", Resource: "feedbacks", Scope: scopeRuntime,
 			NewList: func() client.ObjectList { return &factoryv1.FeedbackList{} }, New: func() client.Object { return &factoryv1.Feedback{} }},
 		{Kind: "OutboxMessage", Plural: "outboxmessages", Scope: scopeRuntime,
 			NewList: func() client.ObjectList { return &factoryv1.OutboxMessageList{} }, New: func() client.Object { return &factoryv1.OutboxMessage{} }},
@@ -89,6 +92,23 @@ func kindByPlural(plural string) (browsableKind, bool) {
 		}
 	}
 	return browsableKind{}, false
+}
+
+// rbacResource is the resource name a browsable kind authorizes against (its CRD plural).
+func (k browsableKind) rbacResource() string {
+	if k.Resource != "" {
+		return k.Resource
+	}
+	return k.Plural
+}
+
+// resourceRBACName maps a resource-browser plural to its Kubernetes RBAC resource name (unknown plurals map to
+// themselves, so a SubjectAccessReview still denies them unless an admin granted that name).
+func resourceRBACName(plural string) string {
+	if k, ok := kindByPlural(plural); ok {
+		return k.rbacResource()
+	}
+	return plural
 }
 
 // listKinds returns the browsable kinds with their counts in the request's namespace, so the console's navbar shows a

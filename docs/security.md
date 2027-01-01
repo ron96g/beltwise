@@ -149,6 +149,48 @@ except where `bwrap` is selected and the host-side helpers in the `bwrap` column
 
 ---
 
+## 4a. Console identity, ownership and scoped collaboration (ADR-0220, amended by ADR-0221)
+
+Team collaboration turns the console into an authenticated, namespace-scoped surface. What is enforced today:
+
+- **OIDC sign-in (code + PKCE, S256):** the console server runs the flow, keeps the ID token in a server-side session
+  behind an `HttpOnly` cookie (`Secure` behind HTTPS / `X-Forwarded-Proto: https`), redirects unauthenticated console
+  routes to `/login`, and logs out by clearing the session. The authorization request's `state` is bound to the browser
+  with an `HttpOnly` pending cookie and the ID token must echo the per-login `nonce` (login CSRF and replay are
+  refused); `next` only accepts a local single-slash path.
+- **Token verification on the UI listener:** JWKS (issuer, audience, expiry; RSA/EC/Ed25519; keys refreshed on a TTL,
+  JWKS size bounded) builds a `Principal {issuer, subject, email, groups}`. The runtime-facing listener is unchanged
+  (run-scoped tokens, never OIDC). Kubernetes `system:` subjects/groups are refused before authorization; no route is
+  authorized without an authorizer.
+- **Every route and stream is scoped by `SubjectAccessReview`** against the target namespace for the principal's user
+  and groups, using the shipped `factory-viewer` / `factory-operator` ClusterRoles. Actors and timestamps are
+  server-attributed (`<issuer>#<subject>` in human-written audit fields; a client-supplied author/actor is ignored).
+  Cross-namespace reads/writes and SSE from another namespace are refused.
+- **Shipped roles:** a viewer reads the namespace's factory resources and uses Discussion/Rivet (create/update
+  discussions and explanations); a viewer cannot write work items, decide a gate, claim ownership or confirm a
+  discussion finding (that changes the posted review and needs operator work-items write). An operator adds the human
+  write routes. Actors are attributed from the verified token (never a body field) and machine callers are refused.
+- **Guarded human-written fields and the manager identity:** fail-closed `ValidatingAdmissionPolicy` rules deny a
+  collaborator's direct CREATE or UPDATE that would forge `WorkItem.spec.owner`/`spec.restart`, pre-decide or alter an
+  `Approval`'s decision fields, or pre-answer/alter a `Clarification`; a title-only edit still passes. The only
+  legitimate writer is the manager ServiceAccount rendered by `config/default`
+  (`system:serviceaccount:controlplane-system:controlplane-controller-manager`, which the CEL spells out because
+  kustomize does not rewrite expressions); `system:masters` and `kubeadm:cluster-admins` are the documented break-glass
+  groups so a host-run `make run` with an admin kubeconfig keeps working.
+- **One accountable owner:** `WorkItem.spec.owner` is a typed principal snapshot (manual items default to their
+  authenticated creator; synced/existing items stay unassigned until claimed). Claim/assign/transfer are optimistic-
+  locked, audited in `status.ownerHistory` and never a Kubernetes `ownerReference`; ownership grants neither namespace
+  access nor approver roles. Ownership transfers serialize across processes with a per-item Kubernetes **Lease** and
+  the current owner is re-read uncached at commit.
+- **Gate approvers and guards:** role-based gate approvers are enforced on the direct decide route and on the inline
+  feedback submit path.
+- **Explicit loopback unauthenticated mode:** `--ui-unauthenticated` is accepted only on a loopback bind address; it
+  keeps the single-user console working without identity and **disables collaboration** (no owner assignment).
+  The default install uses it inside the pod's loopback; configure `--oidc-issuer`/`--oidc-client-id` and the console's
+  `OIDC_*` variables for team use. The manager registers no webhook server, so it starts without webhook certificates.
+
+---
+
 ## 5. Accepted risks
 
 Deliberate, documented, and revisitable. Everything here is a **decision**, not an oversight — but note that some of

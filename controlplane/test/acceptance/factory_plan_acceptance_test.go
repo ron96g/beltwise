@@ -8,6 +8,7 @@ package acceptance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -294,8 +295,26 @@ func scriptedPlanFake(bundle string) *runtimepkg.Fake {
 		"item-1-verify-verify-against-spec-r9": {Status: runtimepkg.RunSucceeded, Outcome: "pass",
 			Artifacts: []runtimepkg.Artifact{{Type: "verification-report", Format: "json", Content: verifiedReport}}},
 	}
+	// Loop re-entries (a changes-requested review redoes implement, code-review, verify and ship) get the same
+	// schema-valid outputs.
+	verify := runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
+		Artifacts: []runtimepkg.Artifact{{Type: "verification-report", Format: "json", Content: verifiedReport}}}
+	describe := runtimepkg.RunResult{Status: runtimepkg.RunSucceeded, Outcome: "pass",
+		Artifacts: []runtimepkg.Artifact{{Type: "pr-description", Format: "json", Content: planPRDescription}}}
+	for round := 10; round <= 16; round++ {
+		if round%2 == 1 {
+			f.Results[fmt.Sprintf("item-1-verify-verify-against-spec-r%d", round)] = verify
+		} else {
+			f.Results[fmt.Sprintf("item-1-ship-describe-change-r%d", round)] = describe
+		}
+	}
 	return f
 }
+
+// planPRDescription is a schema-valid pr-description artifact for the scripted ship runs.
+const planPRDescription = `{"title":"Implement the approved plan","what":"It implements the approved plan.",` +
+	`"why":"The work item asked for it.","how":"By implementing the units.","tests":"Unit tests pass.",` +
+	`"risk":"Low; it is additive."}`
 
 // drivePlanEndToEnd builds the real `factory-plan` workflow with its agents and artifact types over a scripted fake
 // data plane and drives the item to a terminal phase. It returns the rig, the item and the exported commit.

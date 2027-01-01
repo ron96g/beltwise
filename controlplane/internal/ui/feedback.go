@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	factoryv1 "github.com/ron96g/beltwise/controlplane/api/v1alpha1"
+	"github.com/ron96g/beltwise/controlplane/internal/auth"
 )
 
 // The inline-feedback routes (ADR-0140): a human's draft notes on selected passages are edited or deleted while they
@@ -22,8 +23,9 @@ import (
 type FeedbackSubmitter interface {
 	// Plan says what submitting the item's drafts would do; nil when the item has no drafts.
 	Plan(ctx context.Context, namespace, item string) (*FeedbackPlanSummary, error)
-	// Submit marks the drafts submitted with one batch id and performs the plan; on failure the batch is unmarked.
-	Submit(ctx context.Context, namespace, item, by string) (*FeedbackPlanSummary, error)
+	// Submit marks the drafts submitted with one batch id and performs the plan; on failure the batch is unmarked. The
+	// actor is the verified Principal (attributed by the server; a gate reject enforces the gate's approver roles).
+	Submit(ctx context.Context, namespace, item string, actor auth.Principal) (*FeedbackPlanSummary, error)
 }
 
 // feedbackAction returns the note name and action in `/api/v1/feedback/{name}/{edit|delete}`.
@@ -98,10 +100,13 @@ func (h *Handler) submitFeedback(w http.ResponseWriter, r *http.Request, item st
 		http.Error(w, "the feedback submit route is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	plan, err := h.Feedback.Submit(r.Context(), h.namespace(r), item, h.principal(r))
+	actor, _ := h.actorPrincipal(r)
+	plan, err := h.Feedback.Submit(r.Context(), h.namespace(r), item, actor)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, ErrForbidden):
+		http.Error(w, err.Error(), http.StatusForbidden)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErrInvalid):

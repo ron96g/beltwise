@@ -4,7 +4,7 @@ import { ItemsBrowser } from "../components/ItemsBrowser";
 import { NewItemButton } from "../components/NewItemButton";
 import { PageError } from "../components/PageError";
 import { SyncButton } from "../components/SyncButton";
-import { getItems, getNewItemOptions } from "../lib/api";
+import { getItems, getNewItemOptions } from "../lib/server/api";
 import { getSyncableSources } from "../lib/syncable";
 
 // The items list: an async server component that reads the UI API and hands the data to a client search box wrapping

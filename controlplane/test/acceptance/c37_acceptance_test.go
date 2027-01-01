@@ -41,6 +41,7 @@ func newC37Rig(t *testing.T, optIn bool) *c37Rig {
 	rig := newStepRig(t)
 	item := getItem(t, rig.c, "item-s")
 	item.Spec.Revision = revA
+	item.Spec.SourceRef = factoryv1.LocalRef{Name: "prs"}
 	item.Spec.ExternalRef = &factoryv1.ExternalRef{ID: "887", URL: "https://github.com/o/r/pull/887"}
 	item.Spec.RepositoryRefs = []factoryv1.LocalRef{{Name: "repo-a"}}
 	if err := rig.c.Update(context.Background(), item); err != nil {
@@ -67,7 +68,7 @@ func newC37Rig(t *testing.T, optIn bool) *c37Rig {
 	r.auto = &controller.AutoRebaseReconciler{
 		Client:       rig.c,
 		Repositories: &repository.MemoryResolver{Repos: map[string]repository.Repository{"repo-a": {Name: "repo-a", AutoRebase: optIn}}},
-		Rebaser:      &restart.Rebaser{Client: rig.c},
+		Rebaser:      &restart.Rebaser{Client: rig.c, Refresher: c37Refresher{c: rig.c}},
 		Events:       r.events,
 		Now:          func() time.Time { return r.now },
 	}
@@ -264,6 +265,18 @@ func TestAC_C37_5_OneRestartPerHead(t *testing.T) {
 	}
 }
 
+// c37Refresher stands in for the source fetch the Rebaser performs before re-pinning (ADR-0186); these tests set
+// spec.upstream directly, so the fetch observes the current item unchanged.
+type c37Refresher struct{ c client.Client }
+
+func (r c37Refresher) Refresh(ctx context.Context, namespace, item string) (*factoryv1.WorkItem, error) {
+	var wi factoryv1.WorkItem
+	if err := r.c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: item}, &wi); err != nil {
+		return nil, err
+	}
+	return &wi, nil
+}
+
 // approvingRebaser approves the verdict between the reconciler's decision and the Rebaser's patch (a human racing it).
 type approvingRebaser struct {
 	c     client.Client
@@ -288,7 +301,7 @@ func (a approvingRebaser) RebaseTo(ctx context.Context, ns, name, rev, id, reaso
 // refuses; nothing is re-pinned and no AutoRebase event is emitted.
 func TestAC_C37_4_ApprovalRacingTheRebaseIsRefused(t *testing.T) {
 	r := newC37Rig(t, true)
-	r.auto.Rebaser = approvingRebaser{c: r.c, inner: &restart.Rebaser{Client: r.c}}
+	r.auto.Rebaser = approvingRebaser{c: r.c, inner: &restart.Rebaser{Client: r.c, Refresher: c37Refresher{c: r.c}}}
 	if res := r.reconcile(t); res.RequeueAfter == 0 {
 		t.Fatal("a refused rebase should be re-decided")
 	}
@@ -297,7 +310,7 @@ func TestAC_C37_4_ApprovalRacingTheRebaseIsRefused(t *testing.T) {
 		t.Fatalf("events = %d, want 0", n)
 	}
 	// The next decision sees the approval and stops for good.
-	r.auto.Rebaser = &restart.Rebaser{Client: r.c}
+	r.auto.Rebaser = &restart.Rebaser{Client: r.c, Refresher: c37Refresher{c: r.c}}
 	if res := r.reconcile(t); res.RequeueAfter != 0 {
 		t.Fatalf("after approval requeue = %v", res.RequeueAfter)
 	}
@@ -337,7 +350,7 @@ func TestAC_C37_1_SyncedHeadTriggersTheReconcile(t *testing.T) {
 	if err := (&controller.AutoRebaseReconciler{
 		Client:       mgr.GetClient(),
 		Repositories: &repository.MemoryResolver{Repos: map[string]repository.Repository{"repo-a": {Name: "repo-a", AutoRebase: true}}},
-		Rebaser:      &restart.Rebaser{Client: mgr.GetClient()},
+		Rebaser:      &restart.Rebaser{Client: mgr.GetClient(), Refresher: c37Refresher{c: c}},
 		Now:          func() time.Time { return c37Moved.Add(time.Hour) },
 	}).SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
@@ -345,8 +358,9 @@ func TestAC_C37_1_SyncedHeadTriggersTheReconcile(t *testing.T) {
 	go func() { _ = mgr.Start(ctx) }()
 	item := &factoryv1.WorkItem{
 		ObjectMeta: metav1.ObjectMeta{Name: "pr-887", Namespace: ns},
-		Spec: factoryv1.WorkItemSpec{Title: "PR 887", Revision: revA, RepositoryRefs: []factoryv1.LocalRef{{Name: "repo-a"}},
-			ExternalRef: &factoryv1.ExternalRef{ID: "887", URL: "https://github.com/o/r/pull/887"}},
+		Spec: factoryv1.WorkItemSpec{Title: "PR 887", Revision: revA, SourceRef: factoryv1.LocalRef{Name: "prs"},
+			RepositoryRefs: []factoryv1.LocalRef{{Name: "repo-a"}},
+			ExternalRef:    &factoryv1.ExternalRef{ID: "887", URL: "https://github.com/o/r/pull/887"}},
 	}
 	if err := c.Create(ctx, item); err != nil {
 		t.Fatal(err)

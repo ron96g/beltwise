@@ -152,12 +152,14 @@ func TestAC_M16_2_AgentStageDeliversTheResolvedAgent(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "implementation-planning", Namespace: "default"},
 		Spec:       factoryv1.SkillSpec{Description: planningSkillDoc, Instructions: planningSkill},
 	}
-	c := testClient(t, scheme, workflow, planner, planning, itemOf("item-1", "agent-run"))
+	c := testClient(t, scheme, workflow, planner, planning, artifactTypeResource(t, "implementation-plan"), itemOf("item-1", "agent-run"))
 
 	dp := runtimepkg.NewFake()
 	dp.Done = true
-	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded}
+	dp.Result = runtimepkg.RunResult{Status: runtimepkg.RunSucceeded,
+		Artifacts: []runtimepkg.Artifact{{Type: "implementation-plan", Format: "json", Content: planImplementationPlan}}}
 	wi, ar := reconcilers(scheme, c, dp)
+	ar.ArtifactTypes = artifactResolver(c)
 	ar.Agents = &agent.K8sResolver{Client: c, Namespace: "default"}
 	ar.Skills = &skill.K8sResolver{Client: c, Namespace: "default"}
 

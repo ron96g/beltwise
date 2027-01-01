@@ -1,6 +1,6 @@
 # ADR-0178: Recovery — classify why work stopped, retry the smallest unit, never stall
 
-- **Status:** Accepted (design; implemented as item C29)
+- **Status:** Accepted (design; implemented as item C29, with the implementation exceptions below)
 - **Date:** 2026-12-02
 - **Builds on:** ADR-0156 (one generic loop: attempts, `failureClass`, Blocked), ADR-0114 (Units), ADR-0133/0138
   (restart from a stage or a step), ADR-0176 (a missing output is an incomplete attempt), ADR-0174 (one data root),
@@ -75,3 +75,30 @@ control plane already does.
 - No item waits forever; every stop has a class and a reason in the console.
 - Cost: one more status field, a stall check per reconcile, a retry route and a pinned data-plane copy.
 - Accepted risk: an `infrastructure` misclassification retries an agent's mistake once or twice more; the budget bounds it.
+
+## Implementation exceptions (C29)
+
+Two stops ADR-0156 already governs keep their existing, proven behaviour rather than the §1 same-attempt retry; they are
+explicit exceptions, not omissions:
+
+- **An infrastructure `CheckRun`** (a check that never ran properly: the sandbox, commit or a declared tool) keeps
+  ADR-0156 §5: the item is `Blocked` at once with the reason and **no attempt is consumed and no CheckRun is retried**
+  (AC-C18-5, AC-C29-13). Same-attempt infrastructure retry applies to `AgentRun` stops (a local runner interrupted, a bad
+  result, a missing workspace during a run, a provider failure), where retrying can succeed.
+- **A `Workspace` preparation failure** (a bad ref, a clone error, an unresolvable profile) is a definition or
+  configuration error and still ends the item `Failed` with the message (AC-M24-12, AC-C29-13). §1's "missing workspace"
+  is a run whose workspace disappeared while it ran — an `AgentRun` infrastructure stop, retried then blocked.
+
+Implementation notes (C29):
+
+- **Crash exits are infrastructure.** The data plane's provider failures and the real `runner.ts` crash exits (no agent
+  delivered, a thrown `runner.run`, a thrown `main`) all carry `failureClass: infrastructure`; bwrap classifies an
+  interrupted runner and a bad `result.json` as infrastructure too. Both backends parse the same `result.json`/
+  `RunResult.failureClass` field.
+- **Informer lag is not a stall.** A suspected missing child is confirmed with the uncached API reader; if it exists the
+  item is not stalled. A confirmed missing child is recreated deterministically under the same name in the same round
+  (idempotent, preserving the retry scope), never by spending the budget or bumping the round.
+- **A review redo set is persisted (`status.unitRedo`).** A human Unit Retry moves the set to the new round and drops
+  ready Units outside the retried closure, so finished Units are not re-run; the retried Unit keeps the triggering report
+  input. Retrying a ready Unit is refused (engine; 409 on the route). Retry supersedes the stage's open Approval and
+  Clarification and failed publication; `reviewApproved` reads only the newest live approval of the stage.

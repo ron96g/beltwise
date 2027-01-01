@@ -7,6 +7,8 @@
 // to the UI listener only, and never a decide route.
 
 import { UI_API_BASE } from "../../../../lib/api";
+import { authConfig } from "../../../../lib/auth/config";
+import { SESSION_COOKIE, cookieValue, getSession } from "../../../../lib/auth/session";
 
 // Every proxy response is fresh: the UI API is the source of truth and nothing here is cacheable.
 export const dynamic = "force-dynamic";
@@ -16,6 +18,21 @@ const MAX_RESPONSE_BYTES = 8 << 20; // 8 MiB
 
 // A bound on a proxied request body (a feedback note is small).
 const MAX_REQUEST_BYTES = 64 << 10; // 64 KiB
+
+/** authFor resolves the bearer header a proxied request carries (ADR-0220 §1). In loopback mode there is none; in
+ * OIDC mode a missing/expired session is a 401, never an anonymous upstream call. */
+function authFor(request: Request): { headers: Record<string, string>; denied?: Response } {
+  if (authConfig().mode !== "oidc") return { headers: {} };
+  const session = getSession(cookieValue(request.headers.get("cookie"), SESSION_COOKIE));
+  if (!session) return { headers: {}, denied: new Response("unauthenticated", { status: 401 }) };
+  return { headers: { authorization: `Bearer ${session.idToken}` } };
+}
+
+/** isCollabPostPath reports whether a proxied path is the collaboration write route (ADR-0220 §2): claiming,
+ * assigning or transferring ownership (`api/v1/workitems/{name}/owner`). Exactly this shape. */
+export function isCollabPostPath(path: string[]): boolean {
+  return path.length === 5 && path[0] === "api" && path[1] === "v1" && path[2] === "workitems" && path[4] === "owner";
+}
 
 /** upstreamURL builds the control-plane URL for a proxied path, forwarding the request's query string unchanged. */
 function upstreamURL(path: string[], request: Request): URL {
@@ -44,6 +61,11 @@ function isSyncPath(path: string[]): boolean {
 /** isRestartPath reports whether a proxied path is the restart write route: `api/v1/workitems/{name}/restart` (ADR-0133). */
 function isRestartPath(path: string[]): boolean {
   return path.length === 5 && path[0] === "api" && path[1] === "v1" && path[2] === "workitems" && path[4] === "restart";
+}
+
+/** isRetryPath reports whether a proxied path is the retry write route: `api/v1/workitems/{name}/retry` (ADR-0178). */
+function isRetryPath(path: string[]): boolean {
+  return path.length === 5 && path[0] === "api" && path[1] === "v1" && path[2] === "workitems" && path[4] === "retry";
 }
 
 /**
@@ -100,14 +122,14 @@ function isEventsPath(path: string[]): boolean {
  * streamEvents proxies the change stream (Server-Sent Events) without buffering it, and closes the upstream connection
  * when the browser goes away, so the browser stays behind the same-origin seam (ADR-0109 §3) for live updates too.
  */
-async function streamEvents(path: string[], request: Request): Promise<Response> {
+async function streamEvents(path: string[], request: Request, auth: Record<string, string>): Promise<Response> {
   let upstream: Response;
   try {
     upstream = await fetch(upstreamURL(path, request), {
       method: "GET",
       cache: "no-store",
       redirect: "error",
-      headers: { accept: "text/event-stream" },
+      headers: { accept: "text/event-stream", ...auth },
       signal: request.signal,
     });
   } catch {
@@ -127,13 +149,15 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
   if (path.length === 0) {
     return new Response("not found", { status: 404 });
   }
+  const auth = authFor(request);
+  if (auth.denied) return auth.denied;
   if (isEventsPath(path)) {
-    return streamEvents(path, request);
+    return streamEvents(path, request, auth.headers);
   }
 
   let upstream: Response;
   try {
-    upstream = await fetch(upstreamURL(path, request), { method: "GET", cache: "no-store", redirect: "error" });
+    upstream = await fetch(upstreamURL(path, request), { method: "GET", cache: "no-store", redirect: "error", headers: auth.headers });
   } catch {
     return new Response("upstream unavailable", { status: 502 });
   }
@@ -160,9 +184,11 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
 // door.
 export async function POST(request: Request, context: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const { path } = await context.params;
-  if (!isFeedbackPath(path) && !isCreateWorkItemPath(path) && !isSyncPath(path) && !isRestartPath(path) && !isDecidePath(path) && !isInlineFeedbackPath(path) && !isDiscussionPostPath(path)) {
+  if (!isFeedbackPath(path) && !isCreateWorkItemPath(path) && !isSyncPath(path) && !isRestartPath(path) && !isRetryPath(path) && !isCollabPostPath(path) && !isDecidePath(path) && !isInlineFeedbackPath(path) && !isDiscussionPostPath(path)) {
     return new Response("not found", { status: 404 });
   }
+  const auth = authFor(request);
+  if (auth.denied) return auth.denied;
   const body = await request.arrayBuffer();
   if (body.byteLength > MAX_REQUEST_BYTES) {
     return new Response("request body too large", { status: 413 });
@@ -174,6 +200,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
       method: "POST",
       headers: {
         "content-type": request.headers.get("content-type") ?? "application/json",
+        ...auth.headers,
         // ADR-0142 §4: an action Rivet prepared and the human confirmed; only the known marker is forwarded.
         ...(request.headers.get("x-factory-via") === "rivet" ? { "x-factory-via": "rivet" } : {}),
       },

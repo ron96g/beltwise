@@ -58,3 +58,12 @@ yields a `Principal` and adds the redirect.
 - `three` (and `@types/three`) are UI dependencies, loaded only by the `/login` route's bundle.
 - The page is proven in a real browser (Playwright, WebGL via the bundled Chromium) by AC-M42-1..5.
 - No security property changes: the page has no authority and is not a gate on anything.
+
+## Amendment (2027-01-01)
+
+The shipped scene is an **orbital sunrise over an Earth-like planet** (NASA-derived day/night/cloud/ocean textures, a
+ray-marched atmosphere, a sun rising over the limb, and a camera descent into a low orbit) with the phase order
+`stars → sunrise → zoom → login`, rather than the supernova imagery described above. The timeline contract, the
+`data-phase`/`data-motion` exposition, skip, reduced-motion and no-WebGL behaviour are unchanged; the browser criteria
+AC-M42-1/3 and the page comment follow the implemented `sunrise` phase. ADR-0220 later replaces the stub sign-in submit
+with real OIDC.

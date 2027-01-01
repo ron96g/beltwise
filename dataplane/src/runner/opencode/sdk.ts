@@ -92,7 +92,7 @@ interface RunState {
   readonly request: OpenCodeSessionRequest & { finish?: ToolSchema };
   steps: number;
   finish?: unknown;
-  error?: { message: string };
+  error?: { message: string; failureClass?: "infrastructure" | "agent" };
   done: boolean;
   seq: number;
   record(role: string, content: string): void;
@@ -360,7 +360,7 @@ class SdkRuntime implements OpenCodeRuntime, ConversationRuntime {
             return;
           }
           current.record("note", `model call failed: ${failure.message}`);
-          current.error = { message: failure.message };
+          current.error = { message: failure.message, failureClass: failure.failureClass };
           ev.decision = { retry: false };
         });
         await ctx.tool.hook("execute.before", (ev) => {

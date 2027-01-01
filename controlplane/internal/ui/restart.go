@@ -68,6 +68,9 @@ func (h *Handler) restart(w http.ResponseWriter, r *http.Request, name string) {
 	case errors.Is(err, ErrUnknownStage), errors.Is(err, ErrUnknownStep):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	case errors.Is(err, ErrConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	case err != nil:
 		internalError(w, r, err)
 		return

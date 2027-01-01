@@ -13,6 +13,12 @@ import (
 // moving the pinned revision) and re-review at the latest revision (a human's explicit decision). UI listener only,
 // spec-only (rule 8, SEC-15/16).
 
+// The upstream routes' additional failures (ADR-0186 §2): a failed source fetch (502) and an unavailable port (503).
+var (
+	ErrUpstream    = errors.New("upstream error")
+	ErrUnavailable = errors.New("unavailable")
+)
+
 // RefreshResult is what a per-item refresh observed.
 type RefreshResult struct {
 	Revision string                   `json:"revision"`
@@ -76,6 +82,10 @@ func (h *Handler) writeUpstreamResult(w http.ResponseWriter, r *http.Request, er
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErrInvalid):
 		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrUpstream):
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	case errors.Is(err, ErrUnavailable):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	case err != nil:
 		internalError(w, r, err)
 	default:
