@@ -600,9 +600,12 @@ then an injected agent can still drive the decide routes from inside the sandbox
 
 **Update (v2, ADR-0135).** The console now has decide routes (`/api/v1/approvals/{name}/decision`,
 `/api/v1/clarifications/{name}/answers`). They exist only on the UI listener — the runtime-facing services listener
-the sandbox reaches has no route to a decision — and write only the human-written spec fields. There is no
-authentication yet: every action is recorded as `console (unauthenticated)` and approver roles are not enforced, so the
-UI listener must stay bound to trusted operators until auth lands. ADR-0140 adds the inline-feedback writes (draft
+the sandbox reaches has no route to a decision — and write only the human-written spec fields. In OIDC mode
+(ADR-0220/ADR-0223) the UI listener verifies the session token, scopes every route by `SubjectAccessReview` and
+enforces gate approver roles on mapped internal roles; the decision is recorded under the signed-in principal. Only
+the explicit loopback unauthenticated mode (`--ui-unauthenticated`, single user, collaboration disabled) still records
+`console (unauthenticated)` and does not enforce approver roles, so that mode must stay bound to loopback/trusted
+operators. ADR-0140 adds the inline-feedback writes (draft
 notes, a batch submit that rejects/restarts through the same adapters) and lets the browser create an ask through the
 same-origin proxy — still UI-listener-only and spec-only.
 

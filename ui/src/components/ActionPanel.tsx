@@ -225,8 +225,17 @@ function ApprovalAction({
             {approvers.length ? (
               <Alert color="gray" variant="light" p="xs" data-approver-note>
                 <Text size="xs">
-                  The console has no sign-in yet: anyone using it can decide, and the decision is recorded as “{CONSOLE_PRINCIPAL}”.
-                  Approver roles ({approvers.join(", ")}) are shown, not enforced.
+                  {detail.collaboration ? (
+                    <>
+                      Approver roles ({approvers.join(", ")}) are enforced: you must be signed in with one of these roles to
+                      decide, and the decision is recorded under your signed-in identity.
+                    </>
+                  ) : (
+                    <>
+                      The console runs without sign-in (loopback mode): anyone using it can decide, and the decision is recorded
+                      as “{CONSOLE_PRINCIPAL}”. Approver roles ({approvers.join(", ")}) are shown, not enforced.
+                    </>
+                  )}
                 </Text>
               </Alert>
             ) : null}
